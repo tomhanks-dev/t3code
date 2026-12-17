@@ -130,6 +130,20 @@ def idle_preview_processes(host, server, rows):
     return group if seen == expected else set()
 
 
+def is_process_launcher(host, server, rows, pid):
+    # The Linux server keeps one copy of itself as a spawn proxy. Its children still count.
+    if host['platform'] != 'linux' or server not in rows or rows[pid] != (server, rows[server][1]):
+        return False
+    process = PROC / str(pid)
+    executable = rows[server][1]
+    try:
+        return (os.readlink(PROC / str(server) / 'exe') == executable
+                and os.readlink(process / 'exe') == executable
+                and (process / 'cmdline').read_bytes() == os.fsencode(executable) + b'\0__process-launcher\0')
+    except OSError:
+        return False
+
+
 def infrastructure(host, pid, command):
     path = Path(command)
     for rule in host.get('infrastructure_commands', []):
@@ -254,7 +268,8 @@ def probe(host, commit=None):
     # Any resident agent, shell or project process postpones a cutover, including idle shells.
     child_ids = descendants(rows, pid) if pid else set()
     child_ids -= idle_preview_processes(host, pid, rows)
-    extra = [p for p in child_ids if not infrastructure(host, p, rows[p][1])]
+    extra = [p for p in child_ids if not is_process_launcher(host, pid, rows, p)
+             and not infrastructure(host, p, rows[p][1])]
     if extra:
         busy["application_subprocesses"] = len(extra)
     if pid:

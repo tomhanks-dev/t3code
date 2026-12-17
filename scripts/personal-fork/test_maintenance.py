@@ -193,6 +193,50 @@ class DatabaseGuardTest(unittest.TestCase):
 
 
 class InfrastructureTest(unittest.TestCase):
+    def linux_busy(self, proc, rows):
+        settings = dict(id='linux', home='/t3', platform='linux', health_url='local', environment_id='test')
+        response = io.BytesIO(b'{"environmentId":"test"}')
+        response.status = 200
+        with (
+            patch.object(host, 'PROC', proc),
+            patch.object(host, 'runtime', return_value=(1, 1, rows)),
+            patch.object(host, 'database_busy', return_value={}),
+            patch.object(host, 'installed', return_value='old'),
+            patch.object(host.urllib.request, 'urlopen', return_value=response),
+        ):
+            return host.probe(settings)['busy']
+
+    def test_linux_process_launcher_does_not_hide_work_or_other_executables(self):
+        with tempfile.TemporaryDirectory() as directory:
+            proc = Path(directory)
+            binary = '/t3/releases/verified/t3'
+            command = f'{binary}\0__process-launcher\0'
+            rows = {1: (0, binary), 2: (1, binary)}
+            for pid in (1, 2, 3):
+                process = proc / str(pid)
+                process.mkdir()
+                (process / 'exe').symlink_to(binary)
+                (process / 'cmdline').write_text(command)
+            busy = {'application_subprocesses': 1}
+            self.assertEqual(self.linux_busy(proc, rows), {})
+            rows[3] = (2, '/bin/sh')
+            self.assertEqual(self.linux_busy(proc, rows), busy)
+            rows[3] = (2, binary)
+            self.assertEqual(self.linux_busy(proc, rows), busy)
+            del rows[3]
+            for args in (command + '--extra\0', command + '\0', f'{binary}\0serve\0'):
+                (proc / '2/cmdline').write_text(args)
+                self.assertEqual(self.linux_busy(proc, rows), busy)
+            (proc / '2/cmdline').unlink()
+            self.assertEqual(self.linux_busy(proc, rows), busy)
+            (proc / '2/cmdline').write_text(command)
+            (proc / '2/exe').unlink()
+            (proc / '2/exe').symlink_to('/other/t3')
+            self.assertEqual(self.linux_busy(proc, rows), busy)
+            rows[2] = (1, '/other/t3')
+            (proc / '2/cmdline').write_text('/other/t3\0__process-launcher\0')
+            self.assertEqual(self.linux_busy(proc, rows), busy)
+
     def test_only_an_empty_offline_t3_preview_can_stay_resident(self):
         for version in ('157.0.8103.38', '158.0.8127.88', '158.0.8127.89'):
             with self.subTest(version=version):
@@ -201,7 +245,6 @@ class InfrastructureTest(unittest.TestCase):
     def check_preview(self, version):
         with tempfile.TemporaryDirectory() as directory:
             proc = Path(directory)
-            settings = dict(id='linux', home='/t3', platform='linux', health_url='local', environment_id='test')
             chrome = f'/t3/tools/chrome-headless-shell/linux64/{version}/chrome-headless-shell'
             launch = ('--headless --disable-gpu --force-device-scale-factor=2 '
                       '--disable-blink-features=AutomationControlled '
@@ -221,16 +264,7 @@ class InfrastructureTest(unittest.TestCase):
                 (process / 'cmdline').write_text(f'{chrome} {args}\0')
 
             def busy():
-                response = io.BytesIO(b'{"environmentId":"test"}')
-                response.status = 200
-                with (
-                    patch.object(host, 'PROC', proc),
-                    patch.object(host, 'runtime', return_value=(1, 1, rows)),
-                    patch.object(host, 'database_busy', return_value={}),
-                    patch.object(host, 'installed', return_value='old'),
-                    patch.object(host.urllib.request, 'urlopen', return_value=response),
-                ):
-                    return host.probe(settings)['busy']
+                return self.linux_busy(proc, rows)
 
             if version == '158.0.8127.89':
                 self.assertTrue(busy())
