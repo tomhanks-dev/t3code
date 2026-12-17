@@ -357,18 +357,22 @@ it.layer(NodeServices.layer)("server self update", (it) => {
     Effect.gen(function* () {
       const releaseDownload = yield* Deferred.make<void>();
       const sawDownloading = yield* Deferred.make<void>();
-      const accepted = yield* Deferred.make<void>();
+      const prepared = yield* Deferred.make<void>();
       const { selfUpdate, order } = yield* makeHarness({
         beforeDownload: Deferred.await(releaseDownload),
-        requestUpdate: () =>
-          Effect.sync(() => {
-            order.push("accept");
-          }).pipe(Effect.andThen(Deferred.succeed(accepted, undefined)), Effect.as("launcher-id")),
       });
 
-      const consumed = yield* ServerSelfUpdate.updateProgressStream(selfUpdate, {
-        targetVersion: "1.1.0",
-      }).pipe(
+      const consumed = yield* ServerSelfUpdate.updateProgressStream(
+        {
+          ...selfUpdate,
+          // Launcher acceptance precedes the marker write in the test's temporary directory.
+          update: (input, report) =>
+            selfUpdate
+              .update(input, report)
+              .pipe(Effect.tap(() => Deferred.succeed(prepared, undefined))),
+        },
+        { targetVersion: "1.1.0" },
+      ).pipe(
         Stream.tap((event) =>
           event.type === "progress" && event.stage === "downloading"
             ? Deferred.succeed(sawDownloading, undefined)
@@ -385,7 +389,7 @@ it.layer(NodeServices.layer)("server self update", (it) => {
       );
 
       yield* Deferred.succeed(releaseDownload, undefined);
-      yield* Deferred.await(accepted);
+      yield* Deferred.await(prepared);
       expect(order).toEqual(["download", "extract", "preflight", "accept"]);
       expect((yield* selfUpdate.update({ targetVersion: "1.1.0" }).pipe(Effect.flip)).reason).toBe(
         "A server update is already in progress.",
