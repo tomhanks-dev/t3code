@@ -169,6 +169,19 @@ vp test run apps/server/src/textGeneration/PromptSuggestions.test.ts packages/cl
 cd evals && vp run prompt-suggestions --model <model> --out /tmp/suggestion-eval
 ```
 
+The focused backport of upstream #39102 disables native Codex subagents for
+ChatGPT subscription sharing, including models that enable them through the
+catalog. Managed turns with T3 tools delegate through `delegate_task`. Native
+login keeps the fork's existing subagent guidance. When merging upstream, keep
+the launch policy in `CodexManagedRuntime.ts` aligned with `CodexAdapterV2.ts`,
+`CodexDeveloperInstructions.ts` and provider-core's `orchestrationInstructions.ts`.
+The change prevents new incompatible history. Start a fresh thread if an older
+one already contains rejected tool calls.
+
+```sh
+vp test run apps/server/src/provider/CodexManagedRuntime.test.ts apps/server/src/provider/CodexDeveloperInstructions.test.ts apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.test.ts
+```
+
 The fork also maintains project-local skills and coordinated deployment tooling
 under `scripts/personal-fork/`.
 
