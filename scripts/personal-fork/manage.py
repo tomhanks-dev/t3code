@@ -61,7 +61,7 @@ def host_call(host, operation, *args):
         command = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=10", "-o", "ServerAliveCountMax=3", host["ssh"], shlex.join(command)]
     else:
         command[0] = sys.executable
-    result = run(*command, input=script, timeout=110)
+    result = run(*command, input=script, timeout=660 if operation in ("backup", "verify") else 110)
     return json.loads(result)
 
 

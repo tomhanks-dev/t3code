@@ -59,7 +59,7 @@ behavior in `ThreadForkService.ts`, `ProviderTurnStartService.ts`, and the web
 Verify with:
 
 ```sh
-vp test run apps/server/src/orchestration-v2/ThreadFork.execution.test.ts apps/server/src/orchestration-v2/ProviderTurnStartService.test.ts -t 'side chat'
+vp test run apps/server/src/orchestration-v2/ThreadForkService.test.ts apps/server/src/orchestration-v2/DispatchModeLimit.test.ts apps/server/src/orchestration-v2/story/specs/thread-fork-and-merge-back.story.ts apps/server/src/orchestration-v2/story/specs/provider-turn-start.story.ts -t 'side.chat'
 ```
 
 Sidebar profiles are an opt-in Labs feature that scopes the boring sidebar by
@@ -153,7 +153,10 @@ permissions, questions, plans, running work and queued edits keep their existing
 controls. Generation uses the environment/project text-generation model, an isolated
 working directory and bounded conversation context. A per-turn server cache shares
 concurrent requests; shell checks before/after generation discard stale responses.
-There is no persistence migration or automatic message/approval submission.
+There is no automatic message or approval submission. The configured generator
+remains the default. Enabling the upstream provider suggestion setting selects
+native predictions instead and suppresses the second generation request. Both
+paths share the same dismissal and draft protections.
 
 Owning paths are server `textGeneration/PromptSuggestions.ts`, provider-core
 `textGenerationPrompts.ts`/`textGenerationOperations.ts`, the prompt-suggestion RPC
@@ -169,7 +172,7 @@ vp test run apps/server/src/textGeneration/PromptSuggestions.test.ts packages/cl
 cd evals && vp run prompt-suggestions --model <model> --out /tmp/suggestion-eval
 ```
 
-The focused backport of upstream #39102 disables native Codex subagents for
+Upstream #39102 disables native Codex subagents for
 ChatGPT subscription sharing, including models that enable them through the
 catalog. Managed turns with T3 tools delegate through `delegate_task`. Native
 login keeps the fork's existing subagent guidance. When merging upstream, keep

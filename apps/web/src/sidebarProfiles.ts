@@ -1,3 +1,5 @@
+import { msg } from "gt-react";
+import { m } from "./i18n/messages";
 import { create } from "zustand";
 import type {
   SidebarProfileMutation,
@@ -16,7 +18,7 @@ import {
 import { toastManager } from "./components/ui/toast";
 import { transactSidebarProfiles } from "./sidebarProfilesStorage";
 import { useProjects } from "./state/entities";
-import { getClientSettings, useBoringSidebarEnabled } from "./hooks/useSettings";
+import { getClientSettings, useClientSettings } from "./hooks/useSettings";
 
 interface ProfileState {
   document: SidebarProfilesDocument;
@@ -76,7 +78,7 @@ export function loadSidebarProfiles(): Promise<void> {
 function reportError(error: unknown) {
   useSidebarProfiles.setState({
     ready: true,
-    error: error instanceof Error ? error.message : "Cannot save sidebar profiles.",
+    error: error instanceof Error ? error.message : m(msg("Cannot save sidebar profiles.")),
   });
 }
 export async function mutateSidebarProfiles(mutation: SidebarProfileMutation) {
@@ -107,7 +109,7 @@ export function openProfileManager(projects: readonly ScopedProjectRef[] = []) {
 export function sidebarProfilesActive() {
   const { document } = useSidebarProfiles.getState();
   const settings = getClientSettings();
-  return document.enabled && (settings.boringSidebarEnabled || settings.legacySidebarEnabled);
+  return document.enabled && settings.boringSidebarEnabled;
 }
 export function currentCreationProfile() {
   const state = useSidebarProfiles.getState();
@@ -127,12 +129,12 @@ export function useProfileProjects() {
   const projects = useProjects();
   const document = useSidebarProfiles((s) => s.document);
   const activeId = useSidebarProfiles((s) => s.activeId);
-  const boring = useBoringSidebarEnabled();
+  const boring = useClientSettings((s) => s.boringSidebarEnabled);
   return boring ? projectsInSidebarProfile(projects, document, activeId) : projects;
 }
 export function useProfilesActive() {
   const enabled = useSidebarProfiles((s) => s.document.enabled);
-  const boring = useBoringSidebarEnabled();
+  const boring = useClientSettings((s) => s.boringSidebarEnabled);
   return enabled && boring;
 }
 export async function assignCreatedProject(project: ScopedProjectRef, profileId: string) {
@@ -141,9 +143,10 @@ export async function assignCreatedProject(project: ScopedProjectRef, profileId:
   } catch {
     toastManager.add({
       type: "error",
-      title: "Project created; profile assignment needs retry",
-      description:
-        "The project is safe. Assign it in Manage profiles; do not create or clone it again.",
+      title: m(msg("Project created. Try assigning the profile again.")),
+      description: m(
+        msg("The project is safe. Assign it in Manage profiles. Do not create or clone it again."),
+      ),
     });
     openProfileManager([project]);
   }

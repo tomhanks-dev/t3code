@@ -401,7 +401,8 @@ def restore_before_start(host, attempted, previous):
 
 
 def verify(host, commit):
-    deadline = time.monotonic() + 50
+    # A major schema upgrade can take minutes on a multi-gigabyte database.
+    deadline = time.monotonic() + 600
     last = None
     while time.monotonic() < deadline:
         try:

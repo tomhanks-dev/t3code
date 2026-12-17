@@ -9,6 +9,14 @@ if test -f "$release/READY" && test "$(cat "$release/SOURCE_COMMIT")" = "$commit
 fi
 test ! -e "$release" || { echo 'Incomplete release exists; inspect it before retrying.' >&2; exit 1; }
 build="$base/builds/$commit"
+scratch=""
+# Keep generated dependencies off a nearly full installation volume during large upgrades.
+if ! test -e "$build" && test "$(df -Pk "$base" | awk 'END {print $4}')" -lt 12582912 &&
+    test "$(df -Pk /tmp | awk 'END {print $4}')" -ge 8388608; then
+  scratch="$(mktemp -d /tmp/t3-fork-build.XXXXXXXX)"
+  build="$scratch/repo"
+  echo "Using isolated build directory $build"
+fi
 mkdir -p "$base/builds" "$base/artifacts/$commit" "$base/tooling" "$base/releases"
 git -C "$repo" fetch origin dev
 if ! test -d "$build"; then
@@ -34,6 +42,7 @@ fi
 export PATH="$base/tooling/node-v$node_version-linux-$arch/bin:$PATH"
 test "$(node --version)" = "v$node_version"
 vp install --frozen-lockfile
+export PATH="$build/node_modules/.bin:$PATH"
 vp run --filter t3 build
 node apps/server/scripts/cli.ts build-exe
 case "$arch" in
@@ -57,3 +66,7 @@ printf '%s\n' "$commit" > "$release/SOURCE_COMMIT"
 touch "$release/READY"
 python3 "$build/scripts/personal-fork/host.py" seal "$release"
 git show "$commit:pnpm-lock.yaml" > pnpm-lock.yaml
+if test -n "$scratch"; then
+  cd "$base"
+  rm -rf -- "$scratch"
+fi

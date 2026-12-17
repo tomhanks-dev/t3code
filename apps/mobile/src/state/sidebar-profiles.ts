@@ -1,5 +1,6 @@
-import { useEffect } from "react";
-import { sidebarProfileForProject } from "@t3tools/client-runtime/sidebar-profiles";
+import { msg } from "gt-react-native";
+import { m } from "../i18n/messages";
+import { activeSidebarProfileAtom, useMobileProfileRouteSelection } from "./sidebar-profile-route";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult, Atom } from "effect/reactivity";
 import * as Effect from "effect/Effect";
@@ -22,21 +23,24 @@ import { appAtomRegistry } from "./atom-registry";
 import * as MobilePreferences from "../persistence/mobile-preferences";
 import { runtime } from "../lib/runtime";
 
-export const activeSidebarProfileAtom = Atom.make(GENERAL_PROFILE_ID).pipe(Atom.keepAlive);
-export const sidebarProfilesDocumentAtom = Atom.make<SidebarProfilesDocument | null>(null).pipe(
+export { selectMobileSidebarProfile } from "./sidebar-profile-route";
+const sidebarProfilesDocumentAtom = Atom.make<SidebarProfilesDocument | null>(null).pipe(
   Atom.keepAlive,
 );
 const decode = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
 const encode = Schema.encodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
-export function readProfileDocument(raw?: string): SidebarProfilesDocument {
+function readProfileDocument(raw?: string): SidebarProfilesDocument {
   return raw === undefined ? defaultSidebarProfiles() : validateSidebarProfiles(decode(raw));
 }
-export function useMobileSidebarProfiles() {
-  const saved = useAtomValue(mobilePreferencesAtom);
-  const confirmed = useAtomValue(sidebarProfilesDocumentAtom);
-  const activeId = useAtomValue(activeSidebarProfileAtom);
+const mobileSidebarProfilesAtom = Atom.make((get) => {
+  const saved = get(mobilePreferencesAtom);
+  const confirmed = get(sidebarProfilesDocumentAtom);
+  const activeId = get(activeSidebarProfileAtom);
   const raw = AsyncResult.isSuccess(saved) ? saved.value.sidebarProfiles : undefined;
   return resolveMobileProfiles(raw, confirmed, activeId);
+});
+export function useMobileSidebarProfiles() {
+  return useAtomValue(mobileSidebarProfilesAtom);
 }
 function resolveMobileProfiles(
   raw: string | undefined,
@@ -51,7 +55,7 @@ function resolveMobileProfiles(
     return {
       document: defaultSidebarProfiles(),
       activeId,
-      error: cause instanceof Error ? cause.message : "Cannot read profiles.",
+      error: cause instanceof Error ? cause.message : m(msg("Cannot read profiles.")),
     };
   }
 }
@@ -74,9 +78,6 @@ export async function mutateMobileSidebarProfiles(mutation: SidebarProfileMutati
   if (!document.profiles.some((p) => p.id === activeId) && activeId !== "all-profiles")
     appAtomRegistry.set(activeSidebarProfileAtom, GENERAL_PROFILE_ID);
   return document;
-}
-export function selectMobileSidebarProfile(id: string) {
-  appAtomRegistry.set(activeSidebarProfileAtom, id);
 }
 export function mobileCreationProfile() {
   return appAtomRegistry.get(activeSidebarProfileAtom) === "all-profiles"
@@ -101,18 +102,8 @@ export function useMobileProfileRoute(
   project: ScopedProjectRef | null,
   navigation: { key: string; focused: boolean },
 ) {
-  const { key, focused } = navigation;
   const { document } = useMobileSidebarProfiles();
-  const environmentId = project?.environmentId;
-  const projectId = project?.projectId;
-  const owner =
-    document.enabled && environmentId && projectId
-      ? sidebarProfileForProject(document, { environmentId, projectId })
-      : null;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- route identity or ownership changes reveal its profile without following background preference refreshes
-  useEffect(() => {
-    if (owner && environmentId && projectId && key && focused) selectMobileSidebarProfile(owner);
-  }, [owner, environmentId, projectId, key, focused]);
+  useMobileProfileRouteSelection(document, project, navigation);
 }
 
 export async function assignMobileNewEnvironment(

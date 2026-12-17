@@ -23,10 +23,11 @@ export class PromptSuggestions extends Context.Service<
 const decodeInput = Schema.decodeEffect(Schema.fromJsonString(PromptSuggestionInput));
 const encodeInput = Schema.encodeEffect(Schema.fromJsonString(PromptSuggestionInput));
 
-const make = Effect.gen(function* () {
-  const threads = yield* Threads.ThreadManagementService;
+export const make = Effect.fn("PromptSuggestions.make")(function* (
+  threads: Pick<Threads.ThreadManagementService["Service"], "getThreadShell" | "getThreadRecords">,
+  generation: Pick<TextGeneration.TextGeneration["Service"], "generatePromptSuggestion">,
+) {
   const settings = yield* ServerSettings.ServerSettingsService;
-  const generation = yield* TextGeneration.TextGeneration;
   const fs = yield* FileSystem.FileSystem;
   const cached = yield* Cache.makeWith<
     string,
@@ -72,6 +73,7 @@ const make = Effect.gen(function* () {
         const result = yield* generation.generatePromptSuggestion({
           cwd,
           context,
+          projectId: records.thread.projectId,
           modelSelection: projectSettings.textGenerationModelSelection,
         });
         const suggestion = result.suggestion.trim();
@@ -96,6 +98,10 @@ const make = Effect.gen(function* () {
         shell.pendingRuntimeRequest !== null
       )
         return { suggestion: "" };
+      const { promptSuggestionsEnabled } = yield* settings.getSettings.pipe(
+        Effect.mapError((cause) => new PromptSuggestionError({ cause })),
+      );
+      if (promptSuggestionsEnabled) return { suggestion: "" };
       const result = yield* Cache.get(
         cached,
         yield* encodeInput(input).pipe(
@@ -113,4 +119,12 @@ const make = Effect.gen(function* () {
     }),
   });
 });
-export const layer = Layer.effect(PromptSuggestions, make);
+export const layer = Layer.effect(
+  PromptSuggestions,
+  Effect.gen(function* () {
+    return yield* make(
+      yield* Threads.ThreadManagementService,
+      yield* TextGeneration.TextGeneration,
+    );
+  }),
+);

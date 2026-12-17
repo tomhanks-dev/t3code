@@ -18,7 +18,6 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
-import * as Threads from "../orchestration-v2/ThreadManagementService.ts";
 import * as Settings from "../serverSettings.ts";
 import * as Generation from "./TextGeneration.ts";
 import * as Suggestions from "./PromptSuggestions.ts";
@@ -27,7 +26,10 @@ const threadId = ThreadId.make("suggestions-thread");
 const runId = RunId.make("suggestions-run");
 const input = { threadId, runId };
 
-function fixture(generate?: Generation.TextGeneration["Service"]["generatePromptSuggestion"]) {
+function fixture(
+  generate?: Generation.TextGeneration["Service"]["generatePromptSuggestion"],
+  native = false,
+) {
   let shell = {
     latestRunId: runId,
     activeRunId: null,
@@ -66,20 +68,14 @@ function fixture(generate?: Generation.TextGeneration["Service"]["generatePrompt
       ] as OrchestrationV2ConversationMessage[],
     }),
   );
-  const layer = Suggestions.layer.pipe(
-    Layer.provide(
-      Layer.mergeAll(
-        Layer.mock(Threads.ThreadManagementService)({
-          getThreadShell: () => Effect.sync(() => shell),
-          getThreadRecords: records,
-        }),
-        Layer.mock(Settings.ServerSettingsService)({
-          getSettings: Effect.succeed(DEFAULT_SERVER_SETTINGS),
-        }),
-        Layer.mock(Generation.TextGeneration)({ generatePromptSuggestion: generation }),
-        NodeServices.layer,
-      ),
+  const layer = Layer.effect(
+    Suggestions.PromptSuggestions,
+    Suggestions.make(
+      { getThreadShell: () => Effect.sync(() => shell), getThreadRecords: records },
+      { generatePromptSuggestion: generation },
     ),
+  ).pipe(
+    Layer.provide([NodeServices.layer, Settings.layerTest({ promptSuggestionsEnabled: native })]),
   );
   return {
     layer,
@@ -109,9 +105,19 @@ describe("prompt suggestions", () => {
       expect(yield* service.generate(input)).toEqual(results[0]);
       expect(f.generation).toHaveBeenCalledTimes(1);
       const request = f.generation.mock.calls[0]![0];
+      expect(request.projectId).toBe(ProjectId.make("project"));
       expect(request.context).toContain("Implement CSV export.");
       expect(request.context).toContain("Shall I proceed?");
       expect(request.modelSelection).toEqual(DEFAULT_SERVER_SETTINGS.textGenerationModelSelection);
+    }).pipe(Effect.provide(f.layer));
+  });
+
+  it.effect("does not bill the configured model for a client using native suggestions", () => {
+    const f = fixture(undefined, true);
+    return Effect.gen(function* () {
+      const service = yield* Suggestions.PromptSuggestions;
+      expect(yield* service.generate(input)).toEqual({ suggestion: "" });
+      expect(f.generation).not.toHaveBeenCalled();
     }).pipe(Effect.provide(f.layer));
   });
 

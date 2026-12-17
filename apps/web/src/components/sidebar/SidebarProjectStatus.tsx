@@ -1,13 +1,14 @@
+import { msg, useGT, useMessages, plural, part } from "gt-react";
 import type { resolveSidebarFolderSummary } from "../Sidebar.logic";
 
 const SEGMENTS = [
-  { key: "attention", label: "Needs attention", color: "stroke-warning", dot: "bg-warning" },
-  { key: "failed", label: "Failed", color: "stroke-error", dot: "bg-error" },
-  { key: "unread", label: "Unread results", color: "stroke-success", dot: "bg-success" },
-  { key: "working", label: "Working", color: "stroke-info", dot: "bg-info" },
+  { key: "attention", label: msg("Needs attention"), color: "stroke-warning", dot: "bg-warning" },
+  { key: "failed", label: msg("Failed"), color: "stroke-error", dot: "bg-error" },
+  { key: "unread", label: msg("Unread results"), color: "stroke-success", dot: "bg-success" },
+  { key: "working", label: msg("Working"), color: "stroke-info", dot: "bg-info" },
   {
     key: "quiet",
-    label: "Read or idle",
+    label: msg("Read or idle"),
     color: "stroke-sidebar-muted-foreground/50",
     dot: "bg-sidebar-muted-foreground/50",
   },
@@ -24,16 +25,23 @@ function point(angle: number) {
   return `${7 + RADIUS * Math.cos(radians)} ${7 + RADIUS * Math.sin(radians)}`;
 }
 
-export function sidebarProjectStatusLabel(summary: Summary) {
-  if (summary.total === 0) return "0 chats";
-  return `${summary.total} ${summary.total === 1 ? "chat" : "chats"}: ${SEGMENTS.filter(
-    ({ key }) => summary[key] > 0,
-  )
-    .map(
-      ({ key, label }) =>
-        `${summary[key]} ${key === "unread" && summary[key] === 1 ? "unread result" : label.toLowerCase()}`,
-    )
-    .join(", ")}`;
+function chatCount(count: number, gt: ReturnType<typeof useGT>) {
+  return gt`${plural({ count }, { one: part`${{ count }} chat`, other: part`${{ count }} chats` })}`;
+}
+
+export function useSidebarProjectStatusLabel(summary: Summary) {
+  const gt = useGT();
+  const m = useMessages();
+  const total = chatCount(summary.total, gt);
+  if (summary.total === 0) return total;
+  const breakdown = SEGMENTS.filter(({ key }) => summary[key] > 0)
+    .map(({ key, label }) => {
+      const count = summary[key];
+      const status = key === "unread" && count === 1 ? gt`unread result` : m(label).toLowerCase();
+      return gt`${{ count }} ${{ status }}`;
+    })
+    .join(", ");
+  return gt`${{ total }}: ${{ breakdown }}`;
 }
 
 export function SidebarProjectStatus({ summary }: { summary: Summary }) {
@@ -80,15 +88,15 @@ export function SidebarProjectStatus({ summary }: { summary: Summary }) {
 }
 
 export function SidebarProjectStatusBreakdown({ summary }: { summary: Summary }) {
+  const gt = useGT();
+  const m = useMessages();
   return (
     <div className="grid gap-1 py-0.5">
-      <span className="font-medium">
-        {summary.total} {summary.total === 1 ? "chat" : "chats"}
-      </span>
+      <span className="font-medium">{chatCount(summary.total, gt)}</span>
       {SEGMENTS.filter(({ key }) => summary[key] > 0).map(({ key, label, dot }) => (
         <span key={key} className="flex items-center gap-2">
           <span aria-hidden className={`size-1.5 shrink-0 rounded-full ${dot}`} />
-          <span className="flex-1">{label}</span>
+          <span className="flex-1">{m(label)}</span>
           <span className="tabular-nums">{summary[key]}</span>
         </span>
       ))}

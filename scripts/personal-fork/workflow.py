@@ -354,7 +354,7 @@ class Workflow:
         results = []
         for path in sorted((self.state / 'releases').glob('*.json')):
             release = json.loads(path.read_text())
-            if release['phase'] not in ('staged', 'deployed'):
+            if release.get('phase') not in ('staged', 'deployed'):
                 continue
             try:
                 self.cleanup(release['id'])

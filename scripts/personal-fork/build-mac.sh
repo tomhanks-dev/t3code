@@ -20,6 +20,7 @@ fi
 cd "$repo"
 version="$(node -p "require('./apps/server/package.json').version.split('-')[0]")-preview.$(git show -s --format=%cd --date=format:%Y%m%d "$commit").$(git show -s --format=%ct "$commit")"
 vp install --frozen-lockfile
+export PATH="$repo/node_modules/.bin:$PATH"
 node scripts/build-desktop-artifact.ts --platform mac --target dir --arch arm64 --build-version "$version" --output-dir "$destination/build"
 app="$destination/T3 Code (Personal).app"
 test ! -e "$app"

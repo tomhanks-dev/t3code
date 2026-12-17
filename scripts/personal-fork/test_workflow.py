@@ -194,6 +194,13 @@ class WorkflowTest(unittest.TestCase):
             host.cleanup_workspace({}, str(path), str(self.repo), 'one', head, release)
         self.assertEqual(self.git(path, 'rev-parse', 'HEAD'), newer)
 
+    def test_finalize_ignores_host_observation_files_alongside_releases(self):
+        atomic_json(self.engine.release_path('first-staging-status'), {'running': True})
+        atomic_json(self.engine.release_path('second'), {'phase': 'staged', 'id': 'second'})
+        with patch.object(self.engine, 'cleanup') as cleanup, patch.object(self.engine, 'report'):
+            self.assertEqual(self.engine.finalize(), [dict(id='second', state='inspected')])
+            cleanup.assert_called_once_with('second')
+
     def test_cleanup_never_touches_active_or_unverified_sources(self):
         self.feature('one')
         self.engine.freeze('batch')

@@ -1,9 +1,14 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { ChevronDownIcon, SquarePenIcon } from "lucide-react";
+import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
+import type { ContextMenuSource } from "@t3tools/contracts";
+import { ChevronDownIcon, PlusIcon } from "lucide-react";
+import { T, useGT, Var } from "gt-react";
 import { memo } from "react";
 
 import { cn } from "~/lib/utils";
+import { textDirection } from "~/textDirection";
+import { contextMenuSourceOf } from "../../contextMenuSource";
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import { useUiStateStore } from "../../uiStateStore";
 import { resolveSidebarFolderSummary, resolveThreadLastVisitedAt } from "../Sidebar.logic";
@@ -12,9 +17,11 @@ import { Button } from "../ui/button";
 import {
   SidebarProjectStatus,
   SidebarProjectStatusBreakdown,
-  sidebarProjectStatusLabel,
+  useSidebarProjectStatusLabel,
 } from "./SidebarProjectStatus";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 /** The folder's sidebar tree row; its thread rows name it as their parent. */
 export function sidebarFolderRowId(projectKey: string) {
@@ -27,8 +34,13 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
   threads: readonly EnvironmentThreadShell[];
   onToggle: (group: SidebarProjectSnapshot) => void;
   onNewThread: (group: SidebarProjectSnapshot) => void;
-  onContextMenu: (group: SidebarProjectSnapshot, position: { x: number; y: number }) => void;
+  onContextMenu: (
+    group: SidebarProjectSnapshot,
+    position: { x: number; y: number },
+    source: ContextMenuSource,
+  ) => void;
 }) {
+  const gt = useGT();
   const { group, collapsed, threads } = props;
   const rowId = sidebarFolderRowId(group.projectKey);
   const localLastVisitedAtById = useUiStateStore((state) => state.threadLastVisitedAtById);
@@ -41,6 +53,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
       ),
     })),
   );
+  const status = useSidebarProjectStatusLabel(summary);
   return (
     <li
       data-testid="sidebar-project-folder"
@@ -52,17 +65,29 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
             <button
               type="button"
               data-sidebar-row={rowId}
+              data-project-folder={group.projectKey}
               aria-expanded={!collapsed}
-              aria-label={`${group.displayName}, ${sidebarProjectStatusLabel(summary)}`}
+              aria-label={gt`${{ project: group.displayName }}, ${{ status }}`}
               onClick={() => props.onToggle(group)}
               onContextMenu={(event) => {
                 event.preventDefault();
-                props.onContextMenu(group, { x: event.clientX, y: event.clientY });
+                props.onContextMenu(
+                  group,
+                  { x: event.clientX, y: event.clientY },
+                  contextMenuSourceOf(event),
+                );
               }}
-              className="flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+              className="flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-thread-move-over:bg-sidebar-row-hover data-thread-move-over:ring-1 data-thread-move-over:ring-inset data-thread-move-over:ring-primary/70"
             >
-              <ProjectFavicon project={group} className="size-4 shrink-0" />
-              <span className="min-w-0 flex-1 truncate text-sm font-medium text-sidebar-foreground/90">
+              <ProjectFavicon
+                project={group}
+                fallbackProjects={groupIconFallbacks(group.memberProjects, group)}
+                className="size-4 shrink-0"
+              />
+              <span
+                className="min-w-0 flex-1 truncate text-sm font-medium text-sidebar-foreground/90"
+                dir={textDirection(group.displayName)}
+              >
                 {group.displayName}
               </span>
               {summary.total > 0 ? <SidebarProjectStatus summary={summary} /> : null}
@@ -82,22 +107,26 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
       </Tooltip>
 
       <span className="absolute inset-y-0 right-0.5 flex items-center opacity-0 group-focus-within/project-folder:opacity-100 group-hover/project-folder:opacity-100 pointer-coarse:opacity-100">
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                data-sidebar-action-for={rowId}
-                size="icon-xs"
-                variant="ghost-muted"
-                aria-label={`New thread in ${group.displayName}`}
-                onClick={() => props.onNewThread(group)}
-              />
-            }
-          >
-            <SquarePenIcon aria-hidden />
-          </TooltipTrigger>
-          <TooltipPopup>New thread in {group.displayName}</TooltipPopup>
-        </Tooltip>
+        <SharedTooltipTrigger
+          render={
+            <Button
+              data-sidebar-action-for={rowId}
+              size="icon-xs"
+              variant="ghost-muted"
+              aria-label={gt`New thread in ${{ project: group.displayName }}`}
+              onClick={() => props.onNewThread(group)}
+            />
+          }
+          label={
+            <>
+              <T>
+                New thread in <Var>{group.displayName}</Var>
+              </T>
+            </>
+          }
+        >
+          <PlusIcon aria-hidden />
+        </SharedTooltipTrigger>
       </span>
     </li>
   );

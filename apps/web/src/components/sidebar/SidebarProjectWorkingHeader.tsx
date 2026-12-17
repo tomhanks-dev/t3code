@@ -1,3 +1,4 @@
+import { T, useGT, plural, part } from "gt-react";
 import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
 import { sidebarFolderRowId } from "./SidebarProjectFolderHeader";
 
@@ -12,18 +13,20 @@ export function SidebarProjectWorkingHeader(props: {
   expanded: boolean;
   onToggle: () => void;
 }) {
+  const gt = useGT();
+  const { count } = props;
   return (
     <li className="list-none ps-6">
       <CollapsibleSectionHeader
         size="default"
         data-sidebar-row={sidebarProjectWorkingRowId(props.projectKey)}
         data-sidebar-parent={sidebarFolderRowId(props.projectKey)}
-        aria-label={`Working in ${props.projectName}, ${props.count} ${props.count === 1 ? "thread" : "threads"}`}
+        aria-label={gt`Working in ${{ project: props.projectName }}, ${plural({ count }, { one: part`${{ count }} thread`, other: part`${{ count }} threads` })}`}
         expanded={props.expanded}
         onClick={props.onToggle}
         accessory={<span className="font-normal tabular-nums">{props.count}</span>}
       >
-        Working
+        <T>Working</T>
       </CollapsibleSectionHeader>
     </li>
   );
