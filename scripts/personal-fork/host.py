@@ -14,6 +14,8 @@ import sys
 import time
 import urllib.request
 
+PROC = Path('/proc')
+
 
 def run(*args):
     return subprocess.check_output(args, text=True, stderr=subprocess.PIPE).strip()
@@ -69,6 +71,60 @@ def descendants(rows, pid):
         if new == found:
             return found - {pid}
         found = new
+
+
+def idle_preview_processes(host, server, rows):
+    # ServerBrowserContexts retains the default profile even after its last page closes.
+    if host['platform'] != 'linux' or not server:
+        return set()
+    home = Path(host['home'])
+    chrome = home / 'tools/chrome-headless-shell/linux64/157.0.8103.38/chrome-headless-shell'
+    profile = home / 'userdata/server-browser/profiles/default'
+    roots = [pid for pid, row in rows.items() if row == (server, str(chrome))]
+    if len(roots) != 1:
+        return set()
+    root = roots[0]
+    group = descendants(rows, root) | {root}
+    expected = {('--type=zygote',), ('--type=gpu-process',),
+                ('--type=utility', '--utility-sub-type=network.mojom.NetworkService')}
+    seen = set()
+    try:
+        local_sockets = {
+            f'socket:[{line.split()[column]}]'
+            for table, column in [('unix', 6), ('netlink', 9)]
+            for line in (PROC / 'net' / table).read_text().splitlines()[1:]
+        }
+        for pid in group:
+            process = PROC / str(pid)
+            # Chromium rewrites argv as one space-separated process title.
+            args = (process / 'cmdline').read_text().rstrip('\0').split()
+            if rows[pid][1] != str(chrome) or args[0] != str(chrome):
+                return set()
+            role = tuple(a for a in args if a.startswith(('--type=', '--utility-sub-type=')))
+            if pid == root:
+                required = {'--headless', '--disable-gpu', '--force-device-scale-factor=2',
+                            '--disable-blink-features=AutomationControlled'}
+                if role or not required.issubset(args) or args[-3:] != [
+                    f'--user-data-dir={profile}', '--remote-debugging-pipe', 'about:blank'
+                ]:
+                    return set()
+            else:
+                seen.add(role)
+            links = {os.readlink(fd) for fd in (process / 'fd').iterdir()}
+            if not links.intersection(local_sockets):
+                return set()
+            for link in links - local_sockets:
+                if link in ('/dev/null', '/dev/urandom', '/proc'):
+                    continue
+                if '.crdownload' in link or not link.startswith((
+                    'pipe:', 'anon_inode:', '/memfd:', f'{chrome.parent}/',
+                    f'{profile}/Default/', f'{Path.home()}/.pki/nssdb/',
+                )):
+                    return set()
+    except (OSError, UnicodeError, IndexError):
+        return set()
+    seen.discard(('--type=utility', '--utility-sub-type=audio.mojom.AudioService'))
+    return group if seen == expected else set()
 
 
 def infrastructure(host, pid, command):
@@ -194,6 +250,7 @@ def probe(host, commit=None):
     busy = database_busy(Path(host["home"]) / "userdata/statev2.sqlite")
     # Any resident agent, shell or project process postpones a cutover, including idle shells.
     child_ids = descendants(rows, pid) if pid else set()
+    child_ids -= idle_preview_processes(host, pid, rows)
     extra = [p for p in child_ids if not infrastructure(host, p, rows[p][1])]
     if extra:
         busy["application_subprocesses"] = len(extra)

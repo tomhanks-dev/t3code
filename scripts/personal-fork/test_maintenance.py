@@ -193,6 +193,61 @@ class DatabaseGuardTest(unittest.TestCase):
 
 
 class InfrastructureTest(unittest.TestCase):
+    def test_only_an_empty_offline_t3_preview_can_stay_resident(self):
+        with tempfile.TemporaryDirectory() as directory:
+            proc = Path(directory)
+            settings = dict(id='linux', home='/t3', platform='linux', health_url='local', environment_id='test')
+            chrome = '/t3/tools/chrome-headless-shell/linux64/157.0.8103.38/chrome-headless-shell'
+            launch = ('--headless --disable-gpu --force-device-scale-factor=2 '
+                      '--disable-blink-features=AutomationControlled '
+                      '--user-data-dir=/t3/userdata/server-browser/profiles/default '
+                      '--remote-debugging-pipe about:blank')
+            rows = {1: (0, '/t3/server'), 2: (1, chrome), 3: (2, chrome), 4: (3, chrome), 5: (2, chrome)}
+            (proc / 'net').mkdir()
+            (proc / 'net/unix').write_text('header\n0 0 0 0 0 0 123\n')
+            (proc / 'net/netlink').write_text('header\n')
+            for pid, args in [(2, launch), (3, '--type=zygote'), (4, '--type=gpu-process'),
+                              (5, '--type=utility --utility-sub-type=network.mojom.NetworkService')]:
+                process = proc / str(pid)
+                (process / 'fd').mkdir(parents=True)
+                (process / 'fd/0').symlink_to('socket:[123]')
+                (process / 'cmdline').write_text(f'{chrome} {args}\0')
+
+            def busy():
+                response = io.BytesIO(b'{"environmentId":"test"}')
+                response.status = 200
+                with (
+                    patch.object(host, 'PROC', proc),
+                    patch.object(host, 'runtime', return_value=(1, 1, rows)),
+                    patch.object(host, 'database_busy', return_value={}),
+                    patch.object(host, 'installed', return_value='old'),
+                    patch.object(host.urllib.request, 'urlopen', return_value=response),
+                ):
+                    return host.probe(settings)['busy']
+
+            self.assertEqual(busy(), {})
+            for target in ('socket:[456]', '/tmp/playwright-artifacts/transfer',
+                           '/t3/userdata/server-browser/profiles/default/Default/file.crdownload'):
+                (proc / '4/fd/1').symlink_to(target)
+                self.assertTrue(busy(), target)
+                (proc / '4/fd/1').unlink()
+            rows[6] = (3, chrome)
+            (proc / '6/fd').mkdir(parents=True)
+            (proc / '6/fd/0').symlink_to('socket:[123]')
+            for role in ('renderer', 'unknown', 'utility --utility-sub-type=unknown'):
+                (proc / '6/cmdline').write_text(f'{chrome} --type={role}\0')
+                self.assertTrue(busy(), role)
+            (proc / '6/cmdline').write_text(f'{chrome} --type=utility --utility-sub-type=audio.mojom.AudioService\0')
+            self.assertEqual(busy(), {})
+            rows[6] = (3, '/bin/sh')
+            self.assertTrue(busy())
+            del rows[6]
+            (proc / '2/cmdline').write_text(f"{chrome} {launch.replace('default', 'other')}\0")
+            self.assertTrue(busy())
+            (proc / '2/cmdline').write_text(f'{chrome} {launch}\0')
+            (proc / 'net/unix').unlink()
+            self.assertTrue(busy())
+
     def test_configured_mcp_script_is_allowed_but_other_node_work_still_blocks(self):
         value = {'infrastructure_commands': [{'executable': '/opt/node', 'arguments': ['/tools/mcp.js']}]}
         with patch.object(host.sys, 'platform', 'darwin'), patch.object(host, 'run', return_value='/opt/node /tools/mcp.js'):

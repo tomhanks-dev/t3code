@@ -202,5 +202,9 @@ The maintenance tooling and four fork skills originate from
 adapted for `dev`, Kreditanstalt and worker1337. The remote SSH runner honors
 `~/.t3/fork-runner` so maintenance owns its runtime and reconnects cannot select
 an official archive. A missing configured executable fails closed. Its regression
-check is `vp test run packages/ssh/src/tunnel.test.ts`. Deployment fixtures run
+check is `vp test run packages/ssh/src/tunnel.test.ts`. On Linux, `host.py` recognizes the pinned T3 preview browser that stays resident
+after its last tab closes. Only the default profile with the expected helper
+processes and local descriptors qualifies. Renderers, downloads, network sockets,
+unknown processes and incomplete observations still postpone installation.
+Recheck this guard when the packaged browser changes. Deployment fixtures run
 with `python3 -m unittest discover -s scripts/personal-fork -p 'test_*.py'`.
