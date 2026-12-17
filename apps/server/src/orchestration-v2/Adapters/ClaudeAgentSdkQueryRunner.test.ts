@@ -428,14 +428,17 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI pro
   // re-parented, in the dead shell's group, before a poll records it.
   it.effect("stops a job the CLI detached before a poll saw it when the session closes", () =>
     Effect.gen(function* () {
+      // macOS hides /bin/sleep's launch environment from ps -E. Open the FIFO after Node starts.
+      const job = 'require("node:fs").openSync(process.argv[1], "w"); setTimeout(() => {}, 600000)';
       const cli = fakeClaudeCli(
         [
           'dir=$(dirname "$0")',
-          `perl -e 'setpgrp(0, 0); exec @ARGV' sh -c 'sleep 600 > "$1/alive" & echo $! > "$1/leftover.pid"' sh "$dir"`,
+          `perl -e 'setpgrp(0, 0); exec @ARGV' sh -c '"$1/node" -e "$2" "$1/alive" & echo $! > "$1/leftover.pid"' sh "$dir" '${job}'`,
           "cat > /dev/null",
         ].join("\n"),
       );
       const dir = NodePath.dirname(cli);
+      NodeFS.symlinkSync(process.execPath, NodePath.join(dir, "node"));
       NodeChildProcess.execFileSync("mkfifo", [NodePath.join(dir, "alive")]);
       yield* Effect.addFinalizer(() =>
         Effect.sync(() => {
