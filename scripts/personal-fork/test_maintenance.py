@@ -194,14 +194,21 @@ class DatabaseGuardTest(unittest.TestCase):
 
 class InfrastructureTest(unittest.TestCase):
     def test_only_an_empty_offline_t3_preview_can_stay_resident(self):
+        for version in ('157.0.8103.38', '158.0.8127.88', '158.0.8127.89'):
+            with self.subTest(version=version):
+                self.check_preview(version)
+
+    def check_preview(self, version):
         with tempfile.TemporaryDirectory() as directory:
             proc = Path(directory)
             settings = dict(id='linux', home='/t3', platform='linux', health_url='local', environment_id='test')
-            chrome = '/t3/tools/chrome-headless-shell/linux64/157.0.8103.38/chrome-headless-shell'
+            chrome = f'/t3/tools/chrome-headless-shell/linux64/{version}/chrome-headless-shell'
             launch = ('--headless --disable-gpu --force-device-scale-factor=2 '
                       '--disable-blink-features=AutomationControlled '
                       '--user-data-dir=/t3/userdata/server-browser/profiles/default '
                       '--remote-debugging-pipe about:blank')
+            if version.startswith('158.'):
+                launch = '--user-agent=Mozilla/5.0 Chrome/158.0.0.0 ' + launch
             rows = {1: (0, '/t3/server'), 2: (1, chrome), 3: (2, chrome), 4: (3, chrome), 5: (2, chrome)}
             (proc / 'net').mkdir()
             (proc / 'net/unix').write_text('header\n0 0 0 0 0 0 123\n')
@@ -225,6 +232,9 @@ class InfrastructureTest(unittest.TestCase):
                 ):
                     return host.probe(settings)['busy']
 
+            if version == '158.0.8127.89':
+                self.assertTrue(busy())
+                return
             self.assertEqual(busy(), {})
             for target in ('socket:[456]', '/tmp/playwright-artifacts/transfer',
                            '/t3/userdata/server-browser/profiles/default/Default/file.crdownload'):

@@ -78,12 +78,15 @@ def idle_preview_processes(host, server, rows):
     if host['platform'] != 'linux' or not server:
         return set()
     home = Path(host['home'])
-    chrome = home / 'tools/chrome-headless-shell/linux64/157.0.8103.38/chrome-headless-shell'
+    # During cutover the controller sees the previous binary, then the new one.
+    browsers = {str(home / 'tools/chrome-headless-shell/linux64' / version / 'chrome-headless-shell')
+                for version in ('157.0.8103.38', '158.0.8127.88')}
     profile = home / 'userdata/server-browser/profiles/default'
-    roots = [pid for pid, row in rows.items() if row == (server, str(chrome))]
+    roots = [pid for pid, (parent, command) in rows.items() if parent == server and command in browsers]
     if len(roots) != 1:
         return set()
     root = roots[0]
+    chrome = Path(rows[root][1])
     group = descendants(rows, root) | {root}
     expected = {('--type=zygote',), ('--type=gpu-process',),
                 ('--type=utility', '--utility-sub-type=network.mojom.NetworkService')}
