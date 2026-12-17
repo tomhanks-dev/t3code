@@ -10,9 +10,13 @@ fi
 test ! -e "$release" || { echo 'Incomplete release exists; inspect it before retrying.' >&2; exit 1; }
 build="$base/builds/$commit"
 scratch=""
-# Keep generated dependencies off a nearly full installation volume during large upgrades.
+# pnpm hardlinks cached dependencies when its store and build share the temporary volume.
+scratch_kib=8388608
+if test -O /tmp/.pnpm-store/v11 && test -d /tmp/.pnpm-store/v11; then
+  scratch_kib=4194304
+fi
 if ! test -e "$build" && test "$(df -Pk "$base" | awk 'END {print $4}')" -lt 12582912 &&
-    test "$(df -Pk /tmp | awk 'END {print $4}')" -ge 8388608; then
+    test "$(df -Pk /tmp | awk 'END {print $4}')" -ge "$scratch_kib"; then
   scratch="$(mktemp -d /tmp/t3-fork-build.XXXXXXXX)"
   build="$scratch/repo"
   echo "Using isolated build directory $build"
