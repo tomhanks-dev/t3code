@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
-import { ProviderInstanceId } from "@t3tools/contracts";
+import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import { ProviderInstanceId, ProviderSessionId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
 import { Provider, Story, Thread } from "../Story.ts";
@@ -78,6 +79,67 @@ describe("Spec: Selection Restart & Account Switches", () => {
       }),
     );
   });
+
+  it.effect(
+    "recovers history on retry after a legacy account switch bound a CLI rollout to a managed account",
+    () => {
+      const story = Story.make({
+        name: "legacy-codex-switch",
+        defaultModel: modelA,
+        providers: {
+          codex_primary: { driver: "codex", continuationKey: "codex:home:/shared" },
+          codex_shadow: {
+            driver: "codex",
+            continuationKey: "codex:home:/shared",
+            scriptResumeThread: true,
+          },
+        },
+      });
+      const { codex_primary: primary, codex_shadow: shadow } = story.providers;
+      const t = Thread.ref("legacy-switch");
+      const managed = { instanceId: shadowId, model: modelA.model };
+      return story(
+        Story.when(Thread.create(t)),
+        Story.when(Thread.send(t, "original context")),
+        Story.turnStarts(t, "original context", { provider: primary }),
+        Story.emit(Provider.turnCompleted(t)),
+        Story.when(Thread.send(t, "old request", { modelSelection: managed })),
+        Story.call(primary.unloadThread, { threadId: t }),
+        Story.succeed(primary.unloadThread),
+        Story.call(shadow.resumeThread, { threadId: t }),
+        Story.succeed(shadow.resumeThread),
+        Story.turnStarts(t, "old request", { provider: shadow }),
+        Story.emit(Provider.turnFailed(t, { message: "401 Unauthorized: Missing bearer" })),
+        Story.emit(Provider.streamEnded(t)),
+        Story.when(Thread.send(t, "retry here", { modelSelection: managed })),
+        Story.call(shadow.resumeThread, {
+          threadId: t,
+          nativeThreadId: `native:codex_primary:${t}`,
+        }),
+        Story.fail(
+          shadow.resumeThread,
+          ({ driver, providerThreadId }) =>
+            new ProviderAdapter.ProviderAdapterResumeThreadError({
+              driver,
+              providerThreadId,
+              providerSessionId: ProviderSessionId.make("managed"),
+              cause: new Error("Cannot change this thread's model provider on resume."),
+            }),
+        ),
+        Story.turnStarts(t, /original context[\s\S]*retry here/, { provider: shadow }),
+        Story.emit(Provider.turnCompleted(t)),
+        Story.runs(t, ["completed", "failed", "completed"]),
+        Story.projection(t, (p) => {
+          assert.lengthOf(p.contextHandoffs, 1);
+          assert.equal(
+            p.providerThreads.find((pt) => pt.id === p.thread.activeProviderThreadId)
+              ?.nativeThreadRef?.nativeId,
+            `native:codex_shadow:${t}`,
+          );
+        }),
+      );
+    },
+  );
 
   const accountSwitchModes = ["active", "pooled", "separate-home"] as const;
 

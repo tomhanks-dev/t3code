@@ -185,6 +185,20 @@ one already contains rejected tool calls.
 vp test run apps/server/src/provider/CodexManagedRuntime.test.ts apps/server/src/provider/CodexDeveloperInstructions.test.ts apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.test.ts
 ```
 
+Codex CLI logins and managed ChatGPT connections can share a home, but Codex
+pins each native session to its model provider. Keep their continuation keys
+separate in `provider/Drivers/CodexHomeLayout.ts` so the server uses its existing
+context handoff in the same T3 thread. Preserve native resume within each group.
+Keep `codexLaunchArgs.ts` and `CodexManagedRuntime.ts` aligned with the explicit
+managed provider on resume in `CodexAdapterV2.ts`. This lets the resume failure
+path in `ProviderTurnStartService.ts` recover older mismatched sessions before
+they send an unauthenticated turn. Verify shared homes, compatible round trips
+and recovery with earlier context after a failed switch.
+
+```sh
+vp test run apps/server/src/provider/Drivers/CodexHomeLayout.test.ts apps/server/src/provider/CodexManagedRuntime.test.ts apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.test.ts apps/server/src/orchestration-v2/story/specs/selection-restart.story.ts
+```
+
 The fork also maintains project-local skills and coordinated deployment tooling
 under `scripts/personal-fork/`.
 

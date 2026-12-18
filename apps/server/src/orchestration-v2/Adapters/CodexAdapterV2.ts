@@ -149,7 +149,10 @@ import {
   shouldPersistProviderEvent,
 } from "../../provider/EventNdjsonLogger.ts";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
-import { resolveCodexLaunchArgs } from "../../provider/codexLaunchArgs.ts";
+import {
+  CODEX_MANAGED_MODEL_PROVIDER,
+  resolveCodexLaunchArgs,
+} from "../../provider/codexLaunchArgs.ts";
 import {
   mergeProviderInstanceEnvironment,
   withVendorCliInstallPath,
@@ -8725,7 +8728,16 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
           mcpServerNames: CodexMcpServerNames,
           params: Record<string, unknown> & ReturnType<typeof codexThreadRuntimeParams>,
         ) {
-          const resume = client.raw.request("thread/resume", { threadId, ...params });
+          // Older account switches can leave a CLI rollout bound to a managed account.
+          // Pin the provider so Codex rejects that resume before a turn runs without auth.
+          // The normal resume failure path transfers history into a fresh native session.
+          const resume = client.raw.request("thread/resume", {
+            threadId,
+            ...params,
+            ...(resolvedRuntime === undefined
+              ? {}
+              : { modelProvider: CODEX_MANAGED_MODEL_PROVIDER }),
+          });
           return yield* resume.pipe(
             Effect.catchTags({
               CodexAppServerRequestError: (cause) => {

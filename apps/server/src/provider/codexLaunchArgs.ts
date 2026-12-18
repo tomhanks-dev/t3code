@@ -1,6 +1,9 @@
 import { tokenizeCliArgs } from "@t3tools/shared/cliArgs";
 import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
 
+// Codex persists this ID in rollouts and requires the same provider on resume.
+export const CODEX_MANAGED_MODEL_PROVIDER = "openai_token_sharing";
+
 const T3CODE_CODEX_LAUNCH_ARGS_ENV = "T3CODE_CODEX_LAUNCH_ARGS";
 
 export const resolveCodexLaunchArgs = (

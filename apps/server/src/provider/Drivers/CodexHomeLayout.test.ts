@@ -60,6 +60,19 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
           effectiveHomePath: shadowHome,
           continuationKey: `codex:home:${sharedHome}`,
         });
+
+        // Both account types see the same rollouts, but Codex pins their model provider.
+        const direct = decodeCodexSettings({ homePath: sharedHome });
+        const cli = yield* resolveCodexHomeLayout({ ...direct, setupMode: "existing" });
+        const managed = yield* resolveCodexHomeLayout({ ...direct, setupMode: "managed" });
+        const managedOverlay = yield* resolveCodexHomeLayout({
+          ...direct,
+          setupMode: "managed",
+          shadowHomePath: shadowHome,
+        });
+        expect(cli.continuationKey).toBe(layout.continuationKey);
+        expect(managed.continuationKey).not.toBe(cli.continuationKey);
+        expect(managedOverlay.continuationKey).toBe(managed.continuationKey);
       }),
     );
   });

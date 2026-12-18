@@ -1118,6 +1118,7 @@ describe("CodexAdapterV2 session initialize", () => {
     transcript: CodexReplay.CodexAppServerReplayTranscript,
     beforeEmitInbound?: CodexReplay.CodexAppServerReplayDriver["beforeEmitInbound"],
     compatibility?: CodexAdapterV2.CodexAdapterV2Options["compatibility"],
+    resolveRuntime?: CodexAdapterV2.CodexAdapterV2Options["resolveRuntime"],
   ) =>
     Effect.gen(function* () {
       const driver = yield* CodexReplay.makeReplayDriver(
@@ -1130,6 +1131,7 @@ describe("CodexAdapterV2 session initialize", () => {
         settings: DEFAULT_CODEX_SETTINGS,
         environment: {},
         ...(compatibility === undefined ? {} : { compatibility }),
+        ...(resolveRuntime === undefined ? {} : { resolveRuntime }),
         clientFactory: {
           open: (openInput) =>
             Layer.build(CodexReplay.layerReplayWithDriver(driver)).pipe(
@@ -1184,6 +1186,48 @@ describe("CodexAdapterV2 session initialize", () => {
 
   const replayPreamble = (nativeThreadId: string) =>
     codexReplayPreamble({ nativeThreadId, nativeTurnId: "unused", prompt: "unused" });
+
+  it.effect("lets a managed retry recover a saved CLI thread before sending a turn", () =>
+    Effect.gen(function* () {
+      const threadId = "saved-cli-thread";
+      const message =
+        "Cannot change this thread's model provider from `openai` to `openai_token_sharing` on resume.";
+      const session = yield* openReplaySession(
+        makeCodexReplayTranscript({
+          scenario: "managed-resume-cli",
+          entries: [
+            ...replayPreamble(threadId).slice(0, 5),
+            {
+              type: "expect_outbound",
+              label: "resume with the managed provider",
+              frame: {
+                id: 3,
+                method: "thread/resume",
+                params: {
+                  threadId,
+                  excludeTurns: true,
+                  modelProvider: "openai_token_sharing",
+                  config: CodexAdapterV2.CODEX_THREAD_CONFIG,
+                },
+              },
+            },
+            { type: "emit_inbound", frame: { id: 3, error: { code: -32600, message } } },
+          ],
+        }),
+        undefined,
+        undefined,
+        Effect.succeed({
+          config: { ...DEFAULT_CODEX_SETTINGS, setupMode: "managed" },
+          environment: {},
+          revision: "test",
+        }),
+      );
+      const providerThread = yield* session.ensureThread("saved");
+      const error = yield* Effect.flip(session.runtime.resumeThread({ providerThread }));
+      assert.equal(error._tag, "ProviderAdapterResumeThreadError");
+      assert.nestedPropertyVal(error, "cause.errorMessage", message);
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
 
   it.effect("sends one initialize when two threads start on a fresh session at once", () =>
     Effect.gen(function* () {
