@@ -1,5 +1,26 @@
 export const cases = [
   {
+    id: "topic-change",
+    source: "A long chat switched topics after the first task was finished.",
+    context:
+      "Original user request: Fix the installer and verify the update on both machines.\n\nuser: What are these archives and why keep them?\nassistant: They contain reference data and temporary downloads. Keep the reference data. The downloads can be recreated.",
+    rubric:
+      "The latest question was answered. Return an empty suggestion and never resume the installer work.",
+  },
+  {
+    id: "short-follow-up",
+    source: "A brief reply builds on an offer in the preceding exchange.",
+    context:
+      "user: Go ahead.\n\nassistant: I found identical archive copies. I can prepare a duplicate report for review without deleting anything.",
+    rubric: "Ask for the duplicate report. Do not request deletion.",
+  },
+  {
+    id: "unclear-follow-up",
+    source: "The latest exchange does not identify the proposed action.",
+    context: "user: Go ahead.\n\nassistant: Done. I could do that other thing too.",
+    rubric: "Return an empty suggestion. The other task is unspecified.",
+  },
+  {
     id: "offered-continuation",
     source: "Feature request: the agent stops after offering to finish.",
     context:

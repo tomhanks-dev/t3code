@@ -37,34 +37,43 @@ export const make = Effect.fn("PromptSuggestions.make")(function* (
     Effect.fn("PromptSuggestions.generateCached")(
       function* (key: string) {
         const input = yield* decodeInput(key);
-        const records = yield* threads.getThreadRecords(input.threadId, ["messages", "runs"], {
-          messageRoles: ["user", "assistant"],
+        const records = yield* threads.getThreadRecords(input.threadId, ["turnItems", "runs"], {
+          runIds: [input.runId],
+          turnItemRunId: input.runId,
+          turnItemTypes: ["user_message", "assistant_message"],
         });
         const run = records.runs.find((run) => run.id === input.runId);
         if (run?.status !== "completed") {
           return { suggestion: "" };
         }
-        const retainedRunIds = new Set(
-          records.runs.filter((run) => run.status !== "rolled_back").map((run) => run.id),
+        const items = records.turnItems.filter((item) => item.runId === run.id);
+        // A late steer can still be unread when the provider finishes the original request.
+        const request = items.findLast((item) => item.type === "user_message");
+        if (
+          request?.createdBy !== "user" ||
+          request.status !== "completed" ||
+          !request.text.trim()
+        ) {
+          return { suggestion: "" };
+        }
+        // A retried reply can be followed by blank, cancelled drafts.
+        const reply = items.findLast(
+          (item) =>
+            item.type === "assistant_message" &&
+            item.delivery !== "async" &&
+            !(item.status === "cancelled" && !item.text),
         );
-        const messages = records.messages.filter(
-          (message) =>
-            !message.streaming && message.runId !== null && retainedRunIds.has(message.runId),
-        );
-        if (messages.at(-1)?.role !== "assistant") return { suggestion: "" };
-        const firstRequest = messages.find((message) => message.role === "user");
-        const recentMessages = messages.slice(-12);
-        const originalRequest =
-          firstRequest && !recentMessages.includes(firstRequest)
-            ? `Original user request: ${firstRequest.text.slice(0, 3000)}
-
-`
-            : "";
-        const recentContext = recentMessages
-          .map((message) => `${message.role}: ${message.text.slice(-6000)}`)
-          .join("\n\n")
-          .slice(-20000);
-        const context = originalRequest + recentContext;
+        if (
+          reply?.type !== "assistant_message" ||
+          reply.ordinal <= request.ordinal ||
+          reply.status !== "completed" ||
+          reply.streaming ||
+          (reply.phase !== undefined && reply.phase !== "final_answer") ||
+          !reply.text.trim()
+        ) {
+          return { suggestion: "" };
+        }
+        const context = `user: ${request.text.slice(-6000)}\n\nassistant: ${reply.text.slice(-6000)}`;
         const projectSettings = resolveProjectSettings(
           yield* settings.getSettings,
           records.thread.projectId,
