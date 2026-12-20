@@ -172,6 +172,17 @@ vp test run apps/server/src/textGeneration/PromptSuggestions.test.ts packages/cl
 cd evals && vp run prompt-suggestions --model <model> --out /tmp/suggestion-eval
 ```
 
+Upstream #59940 keeps raw WAV input out of Codex ChatGPT sharing sessions.
+Only CLI connections with a compatible model can use native audio. Keep the
+managed catalog in `CodexChatGptModels.ts` and the pending auth state in
+`Drivers/CodexManagedProvider.ts` consistent with `providerStatusCache.ts`
+and `ProviderRegistry.ts`. Restarting or switching login modes must never
+restore CLI audio support to a sharing connection.
+
+```sh
+vp test run apps/server/src/provider/CodexChatGptModels.test.ts apps/server/src/provider/Drivers/CodexDriver.test.ts apps/server/src/provider/providerStatusCache.test.ts apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.test.ts
+```
+
 Upstream #39102 disables native Codex subagents for
 ChatGPT subscription sharing, including models that enable them through the
 catalog. Managed turns with T3 tools delegate through `delegate_task`. Native
