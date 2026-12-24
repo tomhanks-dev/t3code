@@ -560,12 +560,18 @@ const openFakeCli = (cli: string) =>
     });
   });
 
+// macOS hides /bin/sleep's launch environment from ps -E. Open the FIFO after Node starts
+// so the shutdown check can identify even a helper that has already been re-parented.
+const detachedJob =
+  'require("node:fs").openSync(process.argv[1], "w"); setTimeout(() => {}, 600000)';
+
 describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI process", () => {
   const scopes = HostProcess.Platform.defaultValue() === "linux" ? [false, true] : [false];
   it.effect.each(scopes)("stops detached MCP helpers (scope missing: %s)", (missingScope) =>
     Effect.gen(function* () {
       const cli = fakeClaudeCli("cat >/dev/null");
       const dir = NodePath.dirname(cli);
+      NodeFS.symlinkSync(process.execPath, NodePath.join(dir, "node"));
       const fifo = NodePath.join(dir, "alive");
       NodeChildProcess.execFileSync("mkfifo", [fifo]);
       const alive = NodeFS.createReadStream(fifo);
@@ -649,7 +655,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI pro
       const args = [
         "-c",
         `read -r line
-        perl -e 'setpgrp(0,0); exec @ARGV' sh -c 'sleep 600 > alive & echo $! > pid'
+        perl -e 'setpgrp(0,0); exec @ARGV' sh -c './node -e "$1" alive & echo $! > pid' sh '${detachedJob}'
         echo '{"id":1,"result":{"capabilities":{}}}'
         cat >/dev/null`,
       ];
@@ -813,12 +819,10 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI pro
   // re-parented, in the dead shell's group, before a poll records it.
   it.effect("stops a job the CLI detached before a poll saw it when the session closes", () =>
     Effect.gen(function* () {
-      // macOS hides /bin/sleep's launch environment from ps -E. Open the FIFO after Node starts.
-      const job = 'require("node:fs").openSync(process.argv[1], "w"); setTimeout(() => {}, 600000)';
       const cli = fakeClaudeCli(
         [
           'dir=$(dirname "$0")',
-          `perl -e 'setpgrp(0, 0); exec @ARGV' sh -c '"$1/node" -e "$2" "$1/alive" & echo $! > "$1/leftover.pid"' sh "$dir" '${job}'`,
+          `perl -e 'setpgrp(0, 0); exec @ARGV' sh -c '"$1/node" -e "$2" "$1/alive" & echo $! > "$1/leftover.pid"' sh "$dir" '${detachedJob}'`,
           "cat > /dev/null",
         ].join("\n"),
       );
