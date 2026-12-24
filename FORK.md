@@ -196,6 +196,15 @@ one already contains rejected tool calls.
 vp test run apps/server/src/provider/CodexManagedRuntime.test.ts apps/server/src/provider/CodexDeveloperInstructions.test.ts apps/server/src/orchestration-v2/Adapters/CodexAdapter.test.ts
 ```
 
+This branch backports [upstream #52764](https://github.com/pingdotgg/t3code/pull/52764)
+at `b4c9a2410a`. The default Codex CLI provider keeps its existing login. Each
+additional CLI provider gets private credentials unless the user configured a
+home, shadow home or provider-specific `CODEX_HOME`. A sign-in through the
+provider settings must leave other providers' credentials unchanged. Use the
+provider settings for sign-in, since a standalone terminal can use the default
+Codex home. Verify with
+`vp test run apps/server/src/provider/Drivers/CodexDriver.test.ts apps/server/src/provider/Drivers/CodexHomeLayout.test.ts`.
+
 Codex CLI logins and managed ChatGPT connections can share a home, but Codex
 pins each native session to its model provider. Keep their continuation keys
 separate in `provider/Drivers/CodexHomeLayout.ts` so the server uses its existing
