@@ -25,8 +25,8 @@ import {
   SIDEBAR_PROFILE_COLORS,
   type SidebarProfile,
   type SidebarProfileMutation,
-  type ScopedProjectRef,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/sidebarProfiles";
+import { type ScopedProjectRef } from "@t3tools/contracts/environment";
 import {
   useSidebarProfiles,
   mutateSidebarProfiles,

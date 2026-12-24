@@ -1,14 +1,14 @@
-import { msg } from "gt-react-native";
-import { m } from "../i18n/messages";
+import { msg, useMessages } from "gt-react-native";
 import { activeSidebarProfileAtom, useMobileProfileRouteSelection } from "./sidebar-profile-route";
 import { useAtomValue } from "@effect/atom-react";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import * as Effect from "effect/Effect";
 import type {
   SidebarProfileMutation,
   SidebarProfilesDocument,
-  ScopedProjectRef,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/sidebarProfiles";
+import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import {
   defaultSidebarProfiles,
   applySidebarProfileMutation,
@@ -40,7 +40,9 @@ const mobileSidebarProfilesAtom = Atom.make((get) => {
   return resolveMobileProfiles(raw, confirmed, activeId);
 });
 export function useMobileSidebarProfiles() {
-  return useAtomValue(mobileSidebarProfilesAtom);
+  const m = useMessages();
+  const state = useAtomValue(mobileSidebarProfilesAtom);
+  return state.error === undefined ? { ...state, error: m(msg("Cannot read profiles.")) } : state;
 }
 function resolveMobileProfiles(
   raw: string | undefined,
@@ -55,7 +57,7 @@ function resolveMobileProfiles(
     return {
       document: defaultSidebarProfiles(),
       activeId,
-      error: cause instanceof Error ? cause.message : m(msg("Cannot read profiles.")),
+      error: cause instanceof Error ? cause.message : undefined,
     };
   }
 }

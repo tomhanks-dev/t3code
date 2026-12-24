@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { useEffect, useEffectEvent, useState } from "react";
 import { generatePromptSuggestion } from "./promptSuggestions";
 import { useAtomCommand } from "./use-atom-command";

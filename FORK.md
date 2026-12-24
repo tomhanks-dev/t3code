@@ -59,7 +59,7 @@ behavior in `ThreadForkService.ts`, `ProviderTurnStartService.ts`, and the web
 Verify with:
 
 ```sh
-vp test run apps/server/src/orchestration-v2/ThreadForkService.test.ts apps/server/src/orchestration-v2/DispatchModeLimit.test.ts apps/server/src/orchestration-v2/story/specs/thread-fork-and-merge-back.story.ts apps/server/src/orchestration-v2/story/specs/provider-turn-start.story.ts -t 'side.chat'
+vp test run apps/server/src/orchestration-v2/ThreadForkService.test.ts apps/server/src/orchestration-v2/DispatchModeLimit.test.ts apps/server/stories/ThreadFork.story.ts apps/server/stories/ProviderTurnStart.story.ts -t 'side.chat'
 ```
 
 Sidebar profiles are an opt-in Labs feature that scopes the boring sidebar by
@@ -168,8 +168,8 @@ MCP and scheduled work can use the service, but do not generate unsolicited turn
 Verify context, shared generation, stale/pending suppression and destination grants:
 
 ```sh
-vp test run apps/server/src/textGeneration/PromptSuggestions.test.ts packages/client-runtime/src/state/commandPermissions.test.ts
-cd evals && vp run prompt-suggestions --model <model> --out /tmp/suggestion-eval
+vp test run apps/server/src/textGeneration/PromptSuggestions.test.ts packages/client-runtime/stories/CommandPermissions.story.ts
+cd evals && vp run configured-prompt-suggestions --model <model> --out /tmp/suggestion-eval
 ```
 
 Upstream #59940 keeps raw WAV input out of Codex ChatGPT sharing sessions.
@@ -180,20 +180,20 @@ and `ProviderRegistry.ts`. Restarting or switching login modes must never
 restore CLI audio support to a sharing connection.
 
 ```sh
-vp test run apps/server/src/provider/CodexChatGptModels.test.ts apps/server/src/provider/Drivers/CodexDriver.test.ts apps/server/src/provider/providerStatusCache.test.ts apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.test.ts
+vp test run apps/server/src/provider/CodexChatGptModels.test.ts apps/server/src/provider/Drivers/CodexDriver.test.ts apps/server/src/provider/providerStatusCache.test.ts apps/server/src/orchestration-v2/Adapters/CodexAdapter.test.ts
 ```
 
 Upstream #39102 disables native Codex subagents for
 ChatGPT subscription sharing, including models that enable them through the
 catalog. Managed turns with T3 tools delegate through `delegate_task`. Native
 login keeps the fork's existing subagent guidance. When merging upstream, keep
-the launch policy in `CodexManagedRuntime.ts` aligned with `CodexAdapterV2.ts`,
+the launch policy in `CodexManagedRuntime.ts` aligned with `CodexAdapter.ts`,
 `CodexDeveloperInstructions.ts` and provider-core's `orchestrationInstructions.ts`.
 The change prevents new incompatible history. Start a fresh thread if an older
 one already contains rejected tool calls.
 
 ```sh
-vp test run apps/server/src/provider/CodexManagedRuntime.test.ts apps/server/src/provider/CodexDeveloperInstructions.test.ts apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.test.ts
+vp test run apps/server/src/provider/CodexManagedRuntime.test.ts apps/server/src/provider/CodexDeveloperInstructions.test.ts apps/server/src/orchestration-v2/Adapters/CodexAdapter.test.ts
 ```
 
 Codex CLI logins and managed ChatGPT connections can share a home, but Codex
@@ -201,13 +201,13 @@ pins each native session to its model provider. Keep their continuation keys
 separate in `provider/Drivers/CodexHomeLayout.ts` so the server uses its existing
 context handoff in the same T3 thread. Preserve native resume within each group.
 Keep `codexLaunchArgs.ts` and `CodexManagedRuntime.ts` aligned with the explicit
-managed provider on resume in `CodexAdapterV2.ts`. This lets the resume failure
+managed provider on resume in `CodexAdapter.ts`. This lets the resume failure
 path in `ProviderTurnStartService.ts` recover older mismatched sessions before
 they send an unauthenticated turn. Verify shared homes, compatible round trips
 and recovery with earlier context after a failed switch.
 
 ```sh
-vp test run apps/server/src/provider/Drivers/CodexHomeLayout.test.ts apps/server/src/provider/CodexManagedRuntime.test.ts apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.test.ts apps/server/src/orchestration-v2/story/specs/selection-restart.story.ts
+vp test run apps/server/src/provider/Drivers/CodexHomeLayout.test.ts apps/server/src/provider/CodexManagedRuntime.test.ts apps/server/src/orchestration-v2/Adapters/CodexAdapter.test.ts apps/server/stories/SelectionRestart.story.ts
 ```
 
 The fork also maintains project-local skills and coordinated deployment tooling

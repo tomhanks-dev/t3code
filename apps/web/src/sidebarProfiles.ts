@@ -1,13 +1,11 @@
-import { msg } from "gt-react";
-import { m } from "./i18n/messages";
+import { getMessages, msg } from "gt-react";
 import { create } from "zustand";
 import type {
   SidebarProfileMutation,
   SidebarProfilesDocument,
-  ScopedProjectRef,
-  EnvironmentId,
-  ProjectId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/sidebarProfiles";
+import type { ScopedProjectRef } from "@t3tools/contracts/environment";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
   ALL_PROFILES_ID,
   GENERAL_PROFILE_ID,
@@ -71,11 +69,12 @@ export function loadSidebarProfiles(): Promise<void> {
     try {
       accept(await transactSidebarProfiles());
     } catch (error) {
-      reportError(error);
+      await reportError(error);
     }
   })());
 }
-function reportError(error: unknown) {
+async function reportError(error: unknown) {
+  const m = await getMessages();
   useSidebarProfiles.setState({
     ready: true,
     error: error instanceof Error ? error.message : m(msg("Cannot save sidebar profiles.")),
@@ -90,7 +89,7 @@ export async function mutateSidebarProfiles(mutation: SidebarProfileMutation) {
     channel?.postMessage(document.revision);
     return document;
   } catch (error) {
-    reportError(error);
+    await reportError(error);
     throw error;
   }
 }
@@ -141,6 +140,7 @@ export async function assignCreatedProject(project: ScopedProjectRef, profileId:
   try {
     await mutateSidebarProfiles({ kind: "assign-projects", projects: [project], profileId });
   } catch {
+    const m = await getMessages();
     toastManager.add({
       type: "error",
       title: m(msg("Project created. Try assigning the profile again.")),

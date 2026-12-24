@@ -1,4 +1,4 @@
-import { PromptSuggestionError, PromptSuggestionInput } from "@t3tools/contracts";
+import { PromptSuggestionError, PromptSuggestionInput } from "@t3tools/contracts/promptSuggestion";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as Schema from "effect/Schema";
 import * as Exit from "effect/Exit";

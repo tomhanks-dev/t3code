@@ -1,7 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
 import { generatePromptSuggestion } from "../../state/promptSuggestions";
 import { useAtomCommand } from "../../state/use-atom-command";
-import type { EnvironmentId, OrchestrationV2Run, RunId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2Run } from "@t3tools/contracts/orchestrationV2";
 import { useSyncExternalStore, useEffect, useEffectEvent, useState } from "react";
 
 import type { Thread } from "../../types";

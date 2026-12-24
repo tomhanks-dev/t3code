@@ -1,19 +1,18 @@
 import { mobileCreationProfile, assignMobileNewEnvironment } from "../../state/sidebar-profiles";
 import * as Dialog from "../../components/ui/Dialog";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useAtomValue } from "@effect/atom-react";
 import {
   RelayConnectionRegistration,
   RelayConnectionTarget,
 } from "@t3tools/client-runtime/connection";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
   RelayClientEnvironmentRecord,
   RelayEnvironmentStatusResponse,
 } from "@t3tools/contracts/relay";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { msg, useMessages } from "gt-react-native";
-import { m } from "../../i18n/messages";
 import * as Option from "effect/Option";
 import { useMemo } from "react";
 
@@ -88,8 +87,8 @@ export function useConnectionController() {
     if (AsyncResult.isSuccess(result) && !expectedEnvironmentId)
       await assignMobileNewEnvironment(result.value, known, profileId).catch(() =>
         Dialog.alert(
-          m(msg("Environment connected")),
-          m(msg("Set its default in Manage profiles.")),
+          messages(msg("Environment connected")),
+          messages(msg("Set its default in Manage profiles.")),
         ),
       );
     return result;
@@ -108,8 +107,8 @@ export function useConnectionController() {
     if (AsyncResult.isSuccess(result))
       await assignMobileNewEnvironment(environment.environmentId, known, profileId).catch(() =>
         Dialog.alert(
-          m(msg("Environment connected")),
-          m(msg("Set its default in Manage profiles.")),
+          messages(msg("Environment connected")),
+          messages(msg("Set its default in Manage profiles.")),
         ),
       );
     return result;

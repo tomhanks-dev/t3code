@@ -2,7 +2,7 @@ import { userEvent } from "vite-plus/test/browser";
 import { isMacPlatform } from "../../lib/utils";
 import "~/index.css";
 
-import type { ComponentProps } from "react";
+import { createRef, type ComponentProps } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { act, fakeTimers, render } from "../../../test/render";
 
@@ -15,7 +15,11 @@ vi.mock("../SidebarStageBackdrop", () => ({
   useSidebarStageBackdropVariant: () => null,
 }));
 
-import { CollapsedComposerStopAction, ComposerPrimaryActions } from "./ComposerPrimaryActions";
+import {
+  CollapsedComposerStopAction,
+  ComposerPrimaryActions,
+  type ComposerStopHandle,
+} from "./ComposerPrimaryActions";
 
 function setup() {
   return {
@@ -107,6 +111,29 @@ it.each(["resume", "draft", "question"] as const)(
     expect(screen.getByRole("button", { name: "Stop generation" }).element()).toBeEnabled();
   },
 );
+
+it("shows a shortcut stop as Stopping without guarding the action that replaces Stop", async () => {
+  const props = setup();
+  const stopRef = createRef<ComposerStopHandle>();
+  await using screen = await render(<ComposerPrimaryActions {...props} stopRef={stopRef} />);
+  await act(() => stopRef.current?.requestStop());
+  await act(() => stopRef.current?.requestStop());
+  expect(screen.getByRole("button", { name: "Stopping", exact: true }).element()).toBeDisabled();
+  expect(props.onInterrupt).toHaveBeenCalledTimes(1);
+  await screen.rerender(
+    <ComposerPrimaryActions
+      {...props}
+      stopRef={stopRef}
+      isRunning={false}
+      canInterrupt={false}
+      canResume
+    />,
+  );
+  await act(() =>
+    (screen.getByRole("button", { name: "Resume thread" }).element() as HTMLButtonElement).click(),
+  );
+  expect(props.onResume).toHaveBeenCalledTimes(1);
+});
 
 it("allows retry after ten seconds and protects a late stop", async () => {
   const props = setup();
@@ -221,4 +248,22 @@ it("temporarily replaces Stop with the queued-message action while Mod is held",
   } finally {
     await userEvent.keyboard(`{/${modifier}}`);
   }
+});
+
+it("previews the action the held modifier selects after paste resets shortcut state", async () => {
+  const props = setup();
+  await using screen = await render(<ComposerPrimaryActions {...props} hasSendableContent />);
+  const send = () => screen.getByRole("button", { name: /(Steer|Queue) message/ }).element();
+  const modifier = navigator.platform.toLowerCase().includes("mac") ? "metaKey" : "ctrlKey";
+  const key = modifier === "metaKey" ? "Meta" : "Control";
+
+  await act(() => {
+    window.dispatchEvent(new KeyboardEvent("keydown", { key, [modifier]: true }));
+    window.dispatchEvent(new Event("paste"));
+    send().dispatchEvent(new PointerEvent("pointermove", { bubbles: true, [modifier]: true }));
+  });
+  expect(send()).toHaveAccessibleName("Queue message");
+
+  await act(() => window.dispatchEvent(new KeyboardEvent("keyup", { key })));
+  expect(send()).toHaveAccessibleName("Steer message");
 });

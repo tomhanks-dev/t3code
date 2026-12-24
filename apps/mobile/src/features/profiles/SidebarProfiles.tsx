@@ -1,7 +1,10 @@
 import { T, useGT } from "gt-react-native";
 import { useState } from "react";
 import { Modal, ScrollView, Switch, TextInput, View } from "react-native";
-import { SIDEBAR_PROFILE_COLORS, type SidebarProfileMutation } from "@t3tools/contracts";
+import {
+  SIDEBAR_PROFILE_COLORS,
+  type SidebarProfileMutation,
+} from "@t3tools/contracts/sidebarProfiles";
 import {
   ALL_PROFILES_ID,
   GENERAL_PROFILE_ID,
