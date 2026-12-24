@@ -238,7 +238,7 @@ class InfrastructureTest(unittest.TestCase):
             self.assertEqual(self.linux_busy(proc, rows), busy)
 
     def test_only_an_empty_offline_t3_preview_can_stay_resident(self):
-        for version in ('157.0.8103.38', '158.0.8127.88', '158.0.8127.89'):
+        for version in ('157.0.8103.38', '158.0.8127.88', '158.0.8127.89', '159.0.8154.112', '159.0.8154.113'):
             with self.subTest(version=version):
                 self.check_preview(version)
 
@@ -250,8 +250,8 @@ class InfrastructureTest(unittest.TestCase):
                       '--disable-blink-features=AutomationControlled '
                       '--user-data-dir=/t3/userdata/server-browser/profiles/default '
                       '--remote-debugging-pipe about:blank')
-            if version.startswith('158.'):
-                launch = '--user-agent=Mozilla/5.0 Chrome/158.0.0.0 ' + launch
+            if version.startswith(('158.', '159.')):
+                launch = f'--user-agent=Mozilla/5.0 Chrome/{version.split(".")[0]}.0.0.0 ' + launch
             rows = {1: (0, '/t3/server'), 2: (1, chrome), 3: (2, chrome), 4: (3, chrome), 5: (2, chrome)}
             (proc / 'net').mkdir()
             (proc / 'net/unix').write_text('header\n0 0 0 0 0 0 123\n')
@@ -266,7 +266,7 @@ class InfrastructureTest(unittest.TestCase):
             def busy():
                 return self.linux_busy(proc, rows)
 
-            if version == '158.0.8127.89':
+            if version not in ('158.0.8127.88', '159.0.8154.112'):
                 self.assertTrue(busy())
                 return
             self.assertEqual(busy(), {})

@@ -80,7 +80,7 @@ def idle_preview_processes(host, server, rows):
     home = Path(host['home'])
     # During cutover the controller sees the previous binary, then the new one.
     browsers = {str(home / 'tools/chrome-headless-shell/linux64' / version / 'chrome-headless-shell')
-                for version in ('157.0.8103.38', '158.0.8127.88')}
+                for version in ('158.0.8127.88', '159.0.8154.112')}
     profile = home / 'userdata/server-browser/profiles/default'
     roots = [pid for pid, (parent, command) in rows.items() if parent == server and command in browsers]
     if len(roots) != 1:
