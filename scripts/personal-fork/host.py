@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import signal
 import shlex
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -265,7 +266,7 @@ def target_ready(host, commit):
 def probe(host, commit=None):
     pid, root, rows = runtime(host)
     busy = database_busy(Path(host["home"]) / "userdata/statev2.sqlite")
-    # Any resident agent, shell or project process postpones a cutover, including idle shells.
+    # Resident agents and shells count as activity during the idle grace period.
     child_ids = descendants(rows, pid) if pid else set()
     child_ids -= idle_preview_processes(host, pid, rows)
     extra = [p for p in child_ids if not is_process_launcher(host, pid, rows, p)
@@ -284,12 +285,70 @@ def probe(host, commit=None):
             "target_ready": target_ready(host, commit) if commit else None}
 
 
-def stop(host, expected):
+def unfinished_runs(host):
+    """Only persist identifiers and state, never prompts or provider credentials."""
+    database = Path(host["home"]) / "userdata/statev2.sqlite"
+    db = sqlite3.connect(database.as_uri() + "?mode=ro", uri=True, timeout=5)
+    try:
+        return [{"thread": thread, "run": run_id, "status": status}
+                for thread, run_id, status in db.execute(
+                    "SELECT thread_id, run_id, status FROM orchestration_v2_projection_runs "
+                    "WHERE completed_at IS NULL ORDER BY thread_id, ordinal")]
+    finally:
+        db.close()
+
+
+def recovery(host, encoded):
+    """Require evidence for the exact interrupted run, not just later thread activity."""
+    database = Path(host["home"]) / "userdata/statev2.sqlite"
+    db = sqlite3.connect(database.as_uri() + "?mode=ro", uri=True, timeout=5)
+    results = []
+    try:
+        for source in json.loads(encoded):
+            thread, run_id = source["thread"], source["run"]
+            row = db.execute("""
+                SELECT status FROM orchestration_v2_projection_runs
+                WHERE thread_id = ? AND json_valid(payload_json)
+                  AND json_extract(payload_json, '$.restartContinuationOfRunId') IS NOT NULL
+                  AND json_extract(payload_json, '$.restartContinuationOfRunId') = ?
+                ORDER BY ordinal DESC LIMIT 1
+            """, (thread, run_id)).fetchone()
+            if row:
+                status = row[0]
+                outcome = "resumed" if status in ("running", "waiting", "completed") else "unconfirmed"
+            else:
+                row = db.execute("SELECT status FROM orchestration_v2_projection_runs "
+                                 "WHERE thread_id = ? AND run_id = ?", (thread, run_id)).fetchone()
+                status = row[0] if row else "missing"
+                # The old 'running' row can survive until startup reconciliation.
+                if status == "completed":
+                    outcome = "completed"
+                elif source["status"] == "queued" and status in ("running", "waiting"):
+                    outcome = "started"
+                elif status == "queued":
+                    outcome = "queued"
+                else:
+                    outcome = "unconfirmed"
+            results.append(dict(source, current=status, outcome=outcome))
+        return results
+    finally:
+        db.close()
+
+
+def check_backup_space(host):
+    database = Path(host["home"]) / "userdata/statev2.sqlite"
+    root = Path(host.get("install_root", host["home"]))
+    if shutil.disk_usage(root).free < database.stat().st_size:
+        raise RuntimeError("Insufficient space for a stopped database backup")
+
+
+def stop(host, expected, mode="idle"):
     current = probe(host)
-    if current["installed"] != expected or current["busy"]:
+    if current["installed"] != expected or (current["busy"] and mode != "restart"):
         raise RuntimeError("Host changed or became busy before shutdown")
+    runs = unfinished_runs(host) if mode == "restart" else []
     if not current["running"]:
-        return
+        return runs
     if host["platform"] == "linux":
         service_pid = int(run('systemctl', '--user', 'show', host['service'], '--property=MainPID', '--value'))
         if service_pid:
@@ -312,21 +371,24 @@ def stop(host, expected):
         if time.monotonic() >= deadline:
             raise RuntimeError("Timed out waiting for host shutdown")
         time.sleep(0.5)
+    return runs
 
 
-def stopped_check(host):
+def stopped_check(host, mode="idle"):
     if runtime(host)[0] is not None:
         raise RuntimeError("Host must be stopped")
     busy = database_busy(Path(host["home"]) / "userdata/statev2.sqlite", include_schedules=False)
-    if busy:
+    if busy and mode != "restart":
         raise RuntimeError(f"Queued work remains after shutdown: {busy}")
+    return unfinished_runs(host) if mode == "restart" else []
 
 
-def backup(host, commit):
-    stopped_check(host)
+def backup(host, commit, mode="idle"):
+    stopped_check(host, mode)
     root = Path(host.get("install_root", host["home"])) / "maintenance-backups" / commit
     root.mkdir(parents=True, exist_ok=True)
     destination = root / (datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%S%fZ") + ".sqlite")
+    destination.touch(mode=0o600, exist_ok=False)
     source = sqlite3.connect((Path(host["home"]) / "userdata/statev2.sqlite").as_uri() + "?mode=ro", uri=True)
     try:
         target = sqlite3.connect(destination)
@@ -339,8 +401,8 @@ def backup(host, commit):
     return str(destination)
 
 
-def activate(host, commit):
-    stopped_check(host)
+def activate(host, commit, mode="idle"):
+    stopped_check(host, mode)
     if not target_ready(host, commit):
         raise RuntimeError("Target artifact is not ready")
     target = target_path(host, commit)
@@ -381,8 +443,8 @@ def start(host):
         run('open', '-a', host['app'], '--env', 'T3CODE_HOME=' + host['home'], '--env', 'T3CODE_DISABLE_AUTO_UPDATE=true')
 
 
-def restore_before_start(host, attempted, previous):
-    stopped_check(host)
+def restore_before_start(host, attempted, previous, mode="idle"):
+    stopped_check(host, mode)
     if host["platform"] == "linux":
         if previous == host.get('bootstrap', {}).get('installed'):
             current = Path(host['install_root']) / 'current'
@@ -532,9 +594,8 @@ def cleanup_workspace(host, worktree, canonical, branch, head, release):
     return {"outcome": "removed", "branch": branch, "worktree": str(path)}
 
 
-def prepare(host):
-    if host['platform'] != 'linux':
-        return {'id': host['id'], 'prepared': True}
+def configure_service(host):
+    # Signal only the server first so it can record continuations before providers exit.
     unit = Path.home() / '.config/systemd/user' / host['service']
     content = f"""[Unit]
 Description=Personal T3 fork (Mac maintenance owns updates)
@@ -547,6 +608,7 @@ WorkingDirectory={Path.home()}
 Environment=PATH={Path.home()}/.local/bin:{Path.home()}/.cargo/bin:/usr/local/bin:/usr/bin:/bin
 Environment=T3CODE_NO_BROWSER=1
 Environment=TZ=Europe/Zurich
+KillMode=mixed
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=60
@@ -554,11 +616,23 @@ TimeoutStopSec=60
 [Install]
 WantedBy=default.target
 """
-    if unit.exists() and unit.read_text() != content:
+    if unit.is_symlink() or (unit.exists() and unit.read_text() not in (content, content.replace("KillMode=mixed\n", ""))):
         raise RuntimeError('Existing service differs; preserve and reconcile it')
     unit.parent.mkdir(parents=True, exist_ok=True)
-    unit.write_text(content)
+    temporary = unit.with_suffix(".service.next")
+    with temporary.open("x") as out:
+        out.write(content)
+    os.replace(temporary, unit)
     run('systemctl', '--user', 'daemon-reload')
+    if run('systemctl', '--user', 'show', host['service'], '--property=KillMode', '--value') != 'mixed':
+        raise RuntimeError('The service must allow the server to prepare thread recovery')
+    return unit
+
+
+def prepare(host):
+    if host['platform'] != 'linux':
+        return {'id': host['id'], 'prepared': True}
+    unit = configure_service(host)
     run('systemctl', '--user', 'enable', host['service'])
     run('loginctl', 'enable-linger', str(os.getuid()))
     if run('loginctl', 'show-user', str(os.getuid()), '--property=Linger', '--value') != 'yes':
@@ -574,6 +648,7 @@ def main():
     operation, encoded, *args = sys.argv[1:]
     host = json.loads(base64.urlsafe_b64decode(encoded))
     functions = {"prepare": prepare, "probe": probe, "stop": stop, "backup": backup, "activate": activate,
+                 "check-backup-space": check_backup_space, "recovery": recovery,
                  "start": start, "verify": verify, "stopped-check": stopped_check,
                  "restore-before-start": restore_before_start, "workspace-probe": workspace_probe, "workspace-cleanup": cleanup_workspace}
     result = functions[operation](host, *args)

@@ -93,7 +93,7 @@ once per host from the exact published result. The normal release request covers
 publication/staging and eligible cleanup, without a separate confirmation step.
 Analysis and prototype requests do not authorize a release.
 
-Finish the staging turn so the worker can deploy when all hosts are idle. On a
+Finish the staging turn and leave shutdown to the independent worker. On a
 later release-status/finalize request, inspect live status, run
 `workflow.py cleanup RELEASE_ID`, then `workflow.py report RELEASE_ID`. The report
 lists included features, excluded work, checks, commit and cleanup outcomes. Add
@@ -112,12 +112,12 @@ backups are outside feature-worktree cleanup.
 `./update-personal.sh` remains a low-level way to stage already-published dev;
 it does not gather features or merge upstream. Prefer the release skill.
 
-## Daily upstream integration — 21:00 Europe/Zurich
+## Daily upstream integration — 05:00 Europe/Zurich
 
 The Mac maintenance task is authorized to execute the release procedure above:
 freeze ready features and upstream, ordinary-merge in an isolated candidate,
 review every `FORK.md` customization, run focused checks and `check:changed`,
-verify, publish normally, build both required hosts and queue idle deployment.
+verify, publish normally, build both required hosts and queue deployment.
 A conflict or failed check preserves the candidate and prevents publication.
 An incomplete deployment journal blocks another release. Record actual results
 in the bound maintenance thread and the durable release report.
@@ -152,21 +152,30 @@ journal block replacement. Failed builds leave the existing queue intact. Instal
 logged-in Mac's worker with `python3 scripts/personal-fork/install-worker.py`;
 it invokes `deploy` every five minutes while the Mac is awake and logged in.
 
-The worker validates the cohort fingerprint and staged artifacts; checks runs,
-turns, effects, requests, imminent schedules and subprocesses; and requires two
-idle observations at least a minute apart. Open terminal shells, resident
-providers and unknown processes can postpone deployment. Inventory
-`infrastructure_commands` may identify known persistent MCP transports with exact
-executable paths and argument prefixes; generic Node or shell exemptions are unsafe. Do not terminate them
-to clear the guard.
+For the first 30 minutes after staging, the worker requires two idle observations
+at least a minute apart. Runs, turns, effects, requests, imminent schedules and
+subprocesses count as activity. The worker rechecks for activity before and after
+shutdown. Work arriving during shutdown can still be interrupted. Keep inventory
+`infrastructure_commands` specific to known persistent transports.
 
-It journals BEFORE live changes, stops all hosts, rechecks persistent queues,
-snapshots stopped databases, changes all installation pointers, then starts and
-verifies the cohort. Known busy/unreachable hosts postpone the whole release.
-There is no cross-host transaction or server admission lock: new work can arrive
-between idle checks and shutdown. The stopped-state recheck prevents deploying
-over such queued work but cannot undo interruption in that narrow race. Keep
-new work out of the cutover window.
+On the first check at or after 30 minutes, the worker can restart busy hosts.
+Restaging the same commit on the same hosts preserves the deadline. Both paths
+require reachable hosts, matching inventory, valid artifacts and backup space.
+The worker journals the change, stops the managed apps, confirms shutdown, backs
+up each stopped database, activates both builds, starts both hosts and verifies
+their running revisions. Never kill individual subprocesses to clear a guard.
+Use `KillMode=mixed` for the managed Linux service so T3 Code can save
+continuations before its provider processes exit. Preparation recognizes the
+previous stock unit and preserves custom service overrides.
+
+Keep **Continue threads after restarts** enabled in T3 Code's Maintenance
+settings. During a timed restart the worker records unfinished run IDs on
+either side of shutdown. After verification it checks for matching T3
+continuations for up to 90 seconds. It never replays commands. Check
+`state/last-deployment.json` or `state/recovery/<commit>.json` under
+`.t3-fork/` for `review` entries by host and thread. A Mac notification gives
+the count. Check a flagged thread before using **Resume**. Queues can pause,
+approvals may need input, and interrupted commands may already have taken effect.
 
 Partial cutovers stop retries and preserve the journal. Pointer-only failures
 can restore/restart old binaries only before any new server starts. Incomplete

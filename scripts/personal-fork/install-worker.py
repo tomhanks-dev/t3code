@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install the logged-in Mac user's idle deployment worker."""
+"""Install the logged-in Mac user's deployment worker."""
 
 import os
 from pathlib import Path

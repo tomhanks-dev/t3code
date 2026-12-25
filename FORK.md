@@ -18,9 +18,9 @@ Use `.agents/skills/t3-fork-feature/SKILL.md` for feature work and
 `.agents/skills/t3-fork-upstream/SKILL.md` for upstream integration.
 
 Feature work follows `t3-fork-feature` and ends ready on a pushed feature branch.
-Only an explicit `t3-fork-release` / "merge and build" request gathers ready
-features plus upstream and stages a release. Side chats share their parent's
-feature. Daily maintenance inspects upstream without publishing.
+An explicit `t3-fork-release` / "merge and build" request or the authorized
+daily Mac task at 05:00 Europe/Zurich gathers ready features plus upstream and
+stages a release. Side chats share their parent's feature.
 
 ## Intentional differences
 
@@ -30,9 +30,10 @@ branches and side-chat workspace inheritance remain available. Preserve base
 selection in web `useHandleNewThread.ts` and mobile
 `new-task-context-presentation.ts`, including native pending-draft presentation.
 Feature readiness, frozen dependency-ordered release inputs and cleanup guards
-live in `scripts/personal-fork/workflow.py`; all-host build/cutover stays in
-`manage.py`. Shared readiness tags allow cross-clone discovery. Never restore
-per-feature automatic publication or scheduled daily releases.
+live in `scripts/personal-fork/workflow.py`. Shared readiness tags allow cross-clone
+discovery. Keep publication batched. The independent `manage.py` worker prefers
+idle hosts for 30 minutes after staging, then performs a controlled restart
+with stopped database backups, host verification and a thread recovery report.
 Verify with:
 
 ```sh

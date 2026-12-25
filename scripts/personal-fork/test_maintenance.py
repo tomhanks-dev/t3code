@@ -27,6 +27,9 @@ class DeploymentTest(unittest.TestCase):
         self.old = "a" * 40
         self.operations = []
         self.busy = {}
+        self.unready = set()
+        self.runs = {}
+        self.results = {}
         self.fail = None
         self.installed = {h["id"]: self.old for h in self.config["hosts"]}
         self.running = {h["id"]: True for h in self.config["hosts"]}
@@ -41,8 +44,8 @@ class DeploymentTest(unittest.TestCase):
         self.write_pending()
         host.atomic_json(self.root / "idle-observation.json", {"commit": self.target, "inventory_sha256": manage.fingerprint(self.config), "at": time.time() - 120})
 
-    def write_pending(self):
-        host.atomic_json(self.root / "pending.json", {"commit": self.target, "inventory_sha256": manage.fingerprint(self.config)})
+    def write_pending(self, **fields):
+        host.atomic_json(self.root / "pending.json", {"commit": self.target, "inventory_sha256": manage.fingerprint(self.config), **fields})
 
     def host_call(self, h, operation, *args):
         name = h["id"]
@@ -50,9 +53,16 @@ class DeploymentTest(unittest.TestCase):
         if self.fail == (name, operation):
             raise RuntimeError("simulated host failure")
         if operation == "probe":
-            return {"id": name, "busy": self.busy.get(name, {}), "installed": self.installed[name], "target_ready": True, "running": self.running[name]}
+            return {"id": name, "busy": self.busy.get(name, {}), "installed": self.installed[name], "target_ready": name not in self.unready, "running": self.running[name]}
+        if operation in ("stop", "stopped-check", "backup", "activate", "restore-before-start") and self.busy.get(name):
+            self.assertEqual(args[-1], "restart")
         if operation == "stop":
             self.running[name] = False
+            return self.runs.get(name, [])
+        elif operation == "recovery":
+            self.assertTrue(all(self.running.values()))
+            self.assertEqual(json.loads(args[0]), self.runs[name])
+            return self.results[name]
         elif operation == "activate":
             self.installed[name] = args[0]
         elif operation == "restore-before-start":
@@ -93,6 +103,49 @@ class DeploymentTest(unittest.TestCase):
         self.assertEqual(self.operations, [("mac", "probe"), ("ubuntu", "probe")])
         self.assertFalse((self.root / "deployment.json").exists())
         self.assertFalse((self.root / "idle-observation.json").exists())
+
+    def test_busy_deadline_retains_backups_and_reports_only_unconfirmed_runs(self):
+        self.write_pending(queued_at="2026-01-01T01:00:00+01:00")
+        self.busy["ubuntu"] = {"runs": 2, "turns": 1, "application_subprocesses": 4}
+        active = dict(thread="one", run="active", status="running")
+        queued = dict(thread="two", run="queued", status="queued")
+        self.runs["ubuntu"] = [active, queued]
+        self.results["ubuntu"] = [dict(active, outcome="resumed", current="running"),
+                                  dict(queued, outcome="queued", current="queued")]
+        with patch.object(manage.time, "time", return_value=1767225600 + 1799):
+            self.deploy()
+        self.assertFalse(any(op == "stop" for _, op in self.operations))
+        with (patch.object(manage.time, "time", return_value=1767225600 + 1800),
+              patch.object(manage, "RECOVERY_WAIT_SECONDS", 0), patch.object(manage, "report_restart")):
+            self.deploy()
+        report = json.loads((self.root / "recovery" / (self.target + ".json")).read_text())
+        self.assertEqual(report["mode"], "restart")
+        self.assertEqual(report["review"], [dict(self.results["ubuntu"][1], host="ubuntu")])
+        ops = [op for _, op in self.operations]
+        self.assertEqual(ops[:ops.index("activate")].count("backup"), 2)
+        self.assertEqual(ops[:ops.index("recovery")].count("verify"), 2)
+
+    def test_restart_deadline_cannot_bypass_missing_artifact_or_backup_space(self):
+        self.write_pending(queued_at="2000-01-01T00:00:00Z")
+        self.unready.add("ubuntu")
+        self.deploy()
+        self.unready.clear()
+        self.fail = ("ubuntu", "check-backup-space")
+        with self.assertRaises(RuntimeError):
+            self.deploy()
+        self.assertFalse(any(op == "stop" for _, op in self.operations))
+        self.assertFalse((self.root / "deployment.json").exists())
+
+    def test_recovery_read_failure_does_not_undo_verified_install(self):
+        self.write_pending(queued_at="2000-01-01T00:00:00Z")
+        self.runs["mac"] = [dict(thread="one", run="active", status="running")]
+        self.fail = ("mac", "recovery")
+        with patch.object(manage, "RECOVERY_WAIT_SECONDS", 0), patch.object(manage, "report_restart"):
+            self.deploy()
+        report = json.loads((self.root / "last-deployment.json").read_text())
+        self.assertEqual(report["phase"], "complete")
+        self.assertEqual(report["review"][0]["current"], "unavailable")
+        self.assertEqual(set(self.installed.values()), {self.target})
 
     def test_unreachable_host_never_stops_other_host(self):
         self.fail = ("ubuntu", "probe")
@@ -140,6 +193,8 @@ class DeploymentTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             self.deploy()
         self.assertEqual(set(self.installed.values()), {self.target})
+        self.assertTrue(self.running["mac"])
+        self.assertIn(("mac", "verify"), self.operations)
         self.assertEqual(json.loads((self.root / "deployment.json").read_text())["phase"], "starting")
         self.assertTrue((self.root / "pending.json").exists())
 
@@ -156,7 +211,64 @@ class DeploymentTest(unittest.TestCase):
         self.assertTrue(all(self.running.values()))
 
 
+class ServiceTest(unittest.TestCase):
+    def test_only_upgrade_the_managed_unit_and_keep_custom_settings(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(Path, "home", return_value=Path(directory)):
+            settings = dict(service="personal.service", install_root="/app", home="/data")
+            with patch.object(host, "run", return_value="mixed") as run:
+                unit = host.configure_service(settings)
+                expected = unit.read_text()
+                self.assertIn("KillMode=mixed\n", expected)
+                unit.write_text(expected.replace("KillMode=mixed\n", ""))
+                host.configure_service(settings)
+                self.assertEqual(unit.read_text(), expected)
+                self.assertFalse(any("stop" in call.args or "restart" in call.args for call in run.call_args_list))
+                custom = expected + "# other changes\n"
+                unit.write_text(custom)
+                with self.assertRaisesRegex(RuntimeError, "Existing service differs"):
+                    host.configure_service(settings)
+                self.assertEqual(unit.read_text(), custom)
+
+
 class DatabaseGuardTest(unittest.TestCase):
+    def test_restart_preserves_busy_database_and_matches_only_exact_continuations(self):
+        with tempfile.TemporaryDirectory() as directory:
+            settings = {"home": directory}
+            database = Path(directory) / "userdata/statev2.sqlite"
+            database.parent.mkdir()
+            with contextlib.closing(sqlite3.connect(database)) as db:
+                db.executescript("""
+                    CREATE TABLE orchestration_v2_projection_runs
+                        (thread_id, run_id, status, completed_at, ordinal, payload_json);
+                    CREATE TABLE orchestration_v2_projection_provider_turns (completed_at);
+                    CREATE TABLE orchestration_v2_effect_outbox (status);
+                    CREATE TABLE orchestration_v2_projection_runtime_requests (resolved_at, status);
+                    CREATE TABLE scheduled_task_webhook_pending (state);
+                    INSERT INTO orchestration_v2_projection_runs VALUES
+                        ('a','one','running',NULL,1,'{}'), ('b','two','running',NULL,1,'{}'),
+                        ('c','three','queued',NULL,1,'{}');
+                """)
+            before = database.read_bytes()
+            with patch.object(host, "runtime", return_value=(1, 1, {})):
+                with self.assertRaisesRegex(RuntimeError, "must be stopped"):
+                    host.backup(settings, "new", "restart")
+            with patch.object(host, "runtime", return_value=(None, None, {})):
+                with self.assertRaisesRegex(RuntimeError, "Queued work"):
+                    host.stopped_check(settings)
+                runs = host.stopped_check(settings, "restart")
+                snapshot = host.backup(settings, "new", "restart")
+            self.assertEqual(database.read_bytes(), before)
+            with contextlib.closing(sqlite3.connect(snapshot)) as db:
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM orchestration_v2_projection_runs").fetchone()[0], 3)
+            with contextlib.closing(sqlite3.connect(database)) as db:
+                db.executescript("""
+                    INSERT INTO orchestration_v2_projection_runs VALUES
+                        ('a','retry','running',NULL,2,'{"restartContinuationOfRunId":"one"}'),
+                        ('b','other','completed',3,2,'{"restartContinuationOfRunId":"different"}');
+                """)
+            outcomes = host.recovery(settings, json.dumps(runs))
+            self.assertEqual([r["outcome"] for r in outcomes], ["resumed", "unconfirmed", "queued"])
+
     def test_real_database_detects_queued_work_and_imminent_schedules(self):
         with tempfile.TemporaryDirectory() as directory:
             database = Path(directory) / "state.sqlite"
