@@ -297,7 +297,10 @@ describe("Spec: Selection Restart & Account Switches", () => {
       Story.fail(
         primary.unloadThread,
         (call) =>
-          new ProviderAdapter.ProviderAdapterProtocolError({ driver: call.driver, detail: "thread not closed" }),
+          new ProviderAdapter.ProviderAdapterProtocolError({
+            driver: call.driver,
+            detail: "thread not closed",
+          }),
       ),
       Story.runs(t1, ["failed"]),
 
