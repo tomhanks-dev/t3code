@@ -558,8 +558,10 @@ export function buildPromptSuggestionPrompt(context: string) {
   return {
     outputSchema: Schema.Struct({ canContinue: Schema.Boolean, suggestion: Schema.String }),
     prompt: `Suggest one short next message for the user to send to their coding agent.
-Focus on continuing and finishing the user's existing task, including remaining implementation or verification.
-Use the conversation to name the next unfinished step. When the agent offers to proceed, suggest asking it to proceed.
+Base the suggestion on the latest user request and the agent's final reply. Never resume an earlier task unless the user returns to it.
+For a short reply like "go ahead", the agent's answer must identify a concrete next step. If it is unclear what the user would be agreeing to, return no suggestion.
+Suggest the next unfinished step on that request, including remaining implementation or verification. If the agent offers a concrete follow-up on the same topic, suggest asking it to proceed.
+If the latest question is answered and there is no such offer, set canContinue to false and leave the suggestion empty. Progress updates and older requests do not create unfinished work.
 Do not introduce new work, invent answers, credentials or preferences, or authorize destructive actions outside the existing request.
 First decide canContinue: true only when the agent can take a concrete unfinished step using information already supplied by the user.
 Set canContinue to false when the task is complete or the agent needs a domain, credential, choice, preference, or other missing information from the user. In those cases suggestion MUST be the empty string. Never fill missing information with examples, guesses, or placeholders such as [your domain].

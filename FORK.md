@@ -151,9 +151,14 @@ the user's existing task. Web/desktop and embedded side chats accept it with pla
 Tab into an empty draft; sending still uses the existing shortcut. Mobile taps to
 insert. Escape/dismiss and normal drafting leave the user in control. Pending
 permissions, questions, plans, running work and queued edits keep their existing
-controls. Generation uses the environment/project text-generation model, an isolated
-working directory and bounded conversation context. A per-turn server cache shares
-concurrent requests; shell checks before/after generation discard stale responses.
+controls. Generation uses the environment/project text-generation model and an isolated
+working directory. Scope the configured generator to the latest human request or
+steer and the final reply in that completed run. Pinning the thread opener can
+revive finished tasks after a topic change. Progress updates and background
+messages must never displace the request or stand in for an answer. Offer
+nothing when the question is resolved with no concrete follow-up or the
+latest request is unread. A per-turn server cache shares concurrent requests.
+Shell checks before and after generation discard stale responses.
 There is no automatic message or approval submission. The configured generator
 remains the default. Enabling the upstream provider suggestion setting selects
 native predictions instead and suppresses the second generation request. Both
@@ -166,7 +171,9 @@ and mobile `state/use-prompt-suggestion.ts`/`ThreadComposer.tsx`. Preserve the
 new operation in provider wrappers; providers without application text generation
 remain unsupported. Old servers simply leave suggestions absent for newer clients.
 MCP and scheduled work can use the service, but do not generate unsolicited turns.
-Verify context, shared generation, stale/pending suppression and destination grants:
+Verify topic changes, unanswered steers, shared generation, stale/pending
+suppression and destination grants. Check the topic-change and short-follow-up
+cases in the model evaluation alongside the completion controls.
 
 ```sh
 vp test run apps/server/src/textGeneration/PromptSuggestions.test.ts packages/client-runtime/stories/CommandPermissions.story.ts

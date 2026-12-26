@@ -10,7 +10,7 @@ import {
   type OrchestrationV2AppThread,
   type OrchestrationV2ThreadShell,
   type OrchestrationV2Run,
-  type OrchestrationV2ConversationMessage,
+  type OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -24,6 +24,28 @@ const threadId = ThreadId.make("suggestions-thread");
 const runId = RunId.make("suggestions-run");
 const input = { threadId, runId };
 
+function user(text: string, ordinal: number, id = runId) {
+  return {
+    type: "user_message",
+    runId: id,
+    createdBy: "user",
+    status: "completed",
+    text,
+    ordinal,
+  } as Extract<OrchestrationV2TurnItem, { type: "user_message" }>;
+}
+
+function answer(text: string, ordinal: number, id = runId) {
+  return {
+    type: "assistant_message",
+    runId: id,
+    status: "completed",
+    streaming: false,
+    text,
+    ordinal,
+  } as Extract<OrchestrationV2TurnItem, { type: "assistant_message" }>;
+}
+
 function fixture(
   generate?: Generation.TextGeneration["Service"]["generatePromptSuggestion"],
   native = false,
@@ -34,6 +56,10 @@ function fixture(
     pendingRuntimeRequest: null,
   } as OrchestrationV2ThreadShell;
   let status: OrchestrationV2Run["status"] = "completed";
+  const turnItems = [
+    user("Implement CSV export.", 0),
+    answer("I can finish the export next. Shall I proceed?", 1),
+  ];
   const generation = vi.fn(
     generate ??
       (() => Effect.succeed({ suggestion: "Continue implementing the export, then verify it." })),
@@ -48,22 +74,14 @@ function fixture(
       providerTurns: [],
       runtimeRequests: [],
       plans: [],
-      turnItems: [],
+      turnItems,
       checkpointScopes: [],
       checkpoints: [],
       contextHandoffs: [],
       contextTransfers: [],
       thread: { projectId: ProjectId.make("project") } as OrchestrationV2AppThread,
       runs: [{ id: runId, status }] as OrchestrationV2Run[],
-      messages: [
-        { role: "user", text: "Implement CSV export.", runId, streaming: false },
-        {
-          role: "assistant",
-          text: "I can finish the export next. Shall I proceed?",
-          runId,
-          streaming: false,
-        },
-      ] as OrchestrationV2ConversationMessage[],
+      messages: [],
     }),
   );
   const layer = Layer.effect(
@@ -78,7 +96,7 @@ function fixture(
   return {
     layer,
     generation,
-    records,
+    turnItems,
     setShell: (next: Partial<OrchestrationV2ThreadShell>) => {
       shell = { ...shell, ...next };
     },
@@ -107,6 +125,53 @@ describe("prompt suggestions", () => {
       expect(request.context).toContain("Implement CSV export.");
       expect(request.context).toContain("Shall I proceed?");
       expect(request.modelSelection).toEqual(DEFAULT_SERVER_SETTINGS.textGenerationModelSelection);
+    }).pipe(Effect.provide(f.layer));
+  });
+
+  it.effect("keeps the latest steer and answer when progress fills the message window", () => {
+    const f = fixture();
+    const earlierRunId = RunId.make("installer-run");
+    f.turnItems.splice(
+      0,
+      f.turnItems.length,
+      user("Update the installer.", 0, earlierRunId),
+      answer("The installer is updated.", 1, earlierRunId),
+      user("Delete the archives.", 2),
+      user("Actually, just check for duplicates.", 3),
+      ...Array.from({ length: 12 }, (_, i) => ({
+        ...answer("Checking files.", i + 4),
+        phase: "commentary" as const,
+      })),
+      { ...answer("I can prepare a report.", 16), phase: "final_answer" },
+      { ...answer("Background job finished.", 17), delivery: "async" },
+      { ...answer("", 18), status: "cancelled" },
+    );
+    return Effect.gen(function* () {
+      const service = yield* Suggestions.PromptSuggestions;
+      yield* service.generate(input);
+      const { context } = f.generation.mock.calls[0]![0];
+      expect(context).toContain("just check for duplicates");
+      expect(context).toContain("I can prepare a report.");
+      expect(context).not.toMatch(/installer|Delete|Checking files|Background job/);
+    }).pipe(Effect.provide(f.layer));
+  });
+
+  it.effect.each([
+    { reason: "unanswered", tail: [user("Hold off while I review.", 2)] },
+    {
+      reason: "unread",
+      tail: [
+        { ...user("Hold off while I review.", 2), status: "pending" as const },
+        answer("Shall I run the export?", 3),
+      ],
+    },
+  ])("does not reuse a reply for an $reason steer", ({ tail }) => {
+    const f = fixture();
+    f.turnItems.push(...tail);
+    return Effect.gen(function* () {
+      const service = yield* Suggestions.PromptSuggestions;
+      expect(yield* service.generate(input)).toEqual({ suggestion: "" });
+      expect(f.generation).not.toHaveBeenCalled();
     }).pipe(Effect.provide(f.layer));
   });
 
